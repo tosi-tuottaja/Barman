@@ -1,8 +1,11 @@
 import { useState } from 'react'
 import { ArrowRight } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import LanguageToggle from '../components/LanguageToggle'
+import { useLanguage } from '../context/useLanguage'
 
 export default function Login({ onSubmit, serverError, onRetry }) {
+  const { t } = useLanguage()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [formError, setFormError] = useState('')
@@ -25,21 +28,24 @@ export default function Login({ onSubmit, serverError, onRetry }) {
   return (
     <main className="auth-screen">
       <section className="auth-card" aria-labelledby="login-title">
-        <Link className="brand auth-brand" to="/login">
-          <span className="brand-mark">B</span>
-          <span>BARMAN<span className="brand-period">.</span></span>
-        </Link>
+        <div className="auth-card-header">
+          <Link className="brand auth-brand" to="/">
+            <span className="brand-mark">B</span>
+            <span>BARMAN<span className="brand-period">.</span></span>
+          </Link>
+          <LanguageToggle />
+        </div>
 
-        <div className="eyebrow">ACCOUNT / SIGN IN</div>
-        <h1 id="login-title">Welcome back.</h1>
-        <p className="auth-description">Sign in to manage your venue.</p>
+        <div className="eyebrow">{t('auth.loginEyebrow')}</div>
+        <h1 id="login-title">{t('auth.loginTitle')}</h1>
+        <p className="auth-description">{t('auth.loginDescription')}</p>
 
         {(serverError || formError) && (
           <div className="auth-alert" role="alert">
             <span>{formError || serverError}</span>
             {serverError && (
               <button type="button" className="text-button" onClick={onRetry}>
-                Retry connection
+                {t('auth.retry')}
               </button>
             )}
           </div>
@@ -47,7 +53,7 @@ export default function Login({ onSubmit, serverError, onRetry }) {
 
         <form className="auth-form" onSubmit={handleSubmit}>
           <label className="field">
-            <span>EMAIL</span>
+            <span>{t('auth.email')}</span>
             <input
               type="email"
               name="email"
@@ -59,7 +65,7 @@ export default function Login({ onSubmit, serverError, onRetry }) {
           </label>
 
           <label className="field">
-            <span>PASSWORD</span>
+            <span>{t('auth.password')}</span>
             <input
               type="password"
               name="password"
@@ -71,17 +77,17 @@ export default function Login({ onSubmit, serverError, onRetry }) {
           </label>
 
           <button className="button button-primary auth-submit" type="submit" disabled={submitting}>
-            {submitting ? 'Signing in...' : 'Sign in'}
+            {submitting ? t('auth.signingIn') : t('auth.signIn')}
             {!submitting && <ArrowRight size={16} />}
           </button>
         </form>
 
         <p className="auth-switch">
-          Setting up BARMAN? <Link to="/register">Create an account</Link>
+          {t('auth.registerPrompt')} <Link to="/register">{t('auth.registerLink')}</Link>
         </p>
       </section>
 
-      <p className="auth-footer">BARMAN VENUE MANAGEMENT SYSTEM</p>
+      <p className="auth-footer">{t('auth.footer')}</p>
     </main>
   )
 }

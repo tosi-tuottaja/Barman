@@ -54,6 +54,9 @@ test("API supports the authenticated venue-management lifecycle", async () => {
     status: "ok",
     application: "BARMAN",
   });
+  assert.equal(health.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(health.headers.get("x-frame-options"), "SAMEORIGIN");
+  assert.equal(health.headers.get("referrer-policy"), "strict-origin-when-cross-origin");
 
   const databaseHealth = await request("/health/database", { authenticated: false });
   assert.equal(databaseHealth.status, 200);
@@ -71,20 +74,7 @@ test("API supports the authenticated venue-management lifecycle", async () => {
     error: "Request body contains invalid JSON.",
   });
 
-  const badSetupCode = await request("/auth/register", {
-    method: "POST",
-    authenticated: false,
-    body: {
-      name: "First Owner",
-      email: "first@example.test",
-      password: "example-password",
-      barName: "First Bar",
-      setupCode: "incorrect",
-    },
-  });
-  assert.equal(badSetupCode.status, 403);
-
-  const registration = await request("/auth/register", {
+  const registration = await request("/register", {
     method: "POST",
     authenticated: false,
     body: {
@@ -92,7 +82,7 @@ test("API supports the authenticated venue-management lifecycle", async () => {
       email: "FIRST@example.test",
       password: "example-password",
       barName: "First Café",
-      setupCode: process.env.SETUP_CODE,
+      promoCode: process.env.PROMO_CODE,
     },
   });
   assert.equal(registration.status, 201);
@@ -107,17 +97,26 @@ test("API supports the authenticated venue-management lifecycle", async () => {
   assert.equal((await request("/bar")).status, 200);
 
   const venueSettings = await request("/venue");
-  assert.equal((await responseJson(venueSettings)).venue.slug, "first-cafe");
+  const registeredVenue = (await responseJson(venueSettings)).venue;
+  assert.equal(registeredVenue.slug, "first-cafe");
+  assert.equal(registeredVenue.plan, "PILOT");
+  assert.ok((new Date(registeredVenue.trialEndsAt).getTime() - Date.now()) / 86400000 > 59);
   const venueUpdate = await request("/venue", {
     method: "PUT",
     body: {
       headline: "A new night out",
       heroImageUrl: `data:image/jpeg;base64,${Buffer.from("compressed-jpeg").toString("base64")}`,
+      sectionsConfig: {
+        sections: [],
+        customCss: "body{background:url(javascript:alert(1))}<style>@import url(https://bad.example);</style>",
+      },
     },
   });
   const updatedVenue = (await responseJson(venueUpdate)).venue;
   assert.equal(updatedVenue.headline, "A new night out");
   assert.match(updatedVenue.heroImageUrl, /^data:image\/jpeg;base64,/);
+  const savedWebsiteConfig = JSON.parse(updatedVenue.sectionsConfig);
+  assert.doesNotMatch(savedWebsiteConfig.customCss, /[<>]|javascript\s*:|@import/i);
 
   const invalidInlineImage = await request("/venue", {
     method: "PUT",
@@ -347,10 +346,15 @@ test("API supports the authenticated venue-management lifecycle", async () => {
       email: "second@example.test",
       password: "example-password",
       barName: "Second Bar",
-      setupCode: process.env.SETUP_CODE,
+      promoCode: "not-a-pilot-code",
     },
   });
   assert.equal(secondRegistration.status, 201);
+
+  const secondOwnerVenue = (await responseJson(await request("/venue"))).venue;
+  const secondTrialDays = (new Date(secondOwnerVenue.trialEndsAt).getTime() - Date.now()) / 86400000;
+  assert.equal(secondOwnerVenue.plan, "TRIAL");
+  assert.ok(secondTrialDays > 13 && secondTrialDays <= 14);
 
   const secondOwnerMenu = await request("/menu");
   assert.deepEqual((await responseJson(secondOwnerMenu)).menuItems, []);
@@ -371,6 +375,28 @@ test("API supports the authenticated venue-management lifecycle", async () => {
     error: "No tables available for that time slot.",
   });
 
+  const bookingDate = new Date(Date.now() + 6 * 86400000).toISOString().slice(0, 10);
+  let bookingLimitReached = false;
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const response = await request("/public/second-bar/reservations", {
+      method: "POST",
+      authenticated: false,
+      body: {
+        guestName: "Rate Limit Guest",
+        guestPhone: "+358401112234",
+        partySize: 2,
+        date: bookingDate,
+        time: "18:00",
+      },
+    });
+    if (response.status === 429) {
+      bookingLimitReached = true;
+      break;
+    }
+    assert.equal(response.status, 409);
+  }
+  assert.equal(bookingLimitReached, true);
+
   const crossVenueUpdate = await request(`/menu/${ownershipMenuItem.id}`, {
     method: "PATCH",
     body: { name: "Not yours" },
@@ -383,12 +409,26 @@ test("API supports the authenticated venue-management lifecycle", async () => {
   const expiredSession = await request("/auth/me");
   assert.equal(expiredSession.status, 401);
 
-  const failedLogin = await request("/auth/login", {
+  const failedLogin = await request("/login", {
     method: "POST",
     authenticated: false,
     body: { email: "second@example.test", password: "incorrect" },
   });
   assert.equal(failedLogin.status, 401);
+
+  let authLimitReached = false;
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const response = await request("/auth/login", {
+      method: "POST",
+      authenticated: false,
+      body: { email: "unknown@example.test", password: "incorrect-password" },
+    });
+    if (response.status === 429) {
+      authLimitReached = true;
+      break;
+    }
+  }
+  assert.equal(authLimitReached, true);
 
   const apiNotFound = await request("/not-a-route", { authenticated: false });
   assert.equal(apiNotFound.status, 404);

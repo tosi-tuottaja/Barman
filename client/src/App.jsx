@@ -13,6 +13,7 @@ import Sidebar from './components/Sidebar'
 import { api, getEvents, getMenu, getReservations, getTables, getVenue } from './api'
 import Login from './pages/Login'
 import Register from './pages/Register'
+import Landing from './pages/Landing'
 import Dashboard from './pages/management/Dashboard'
 import ReservationsPage from './pages/management/Reservations'
 import MenuPage from './pages/management/Menu'
@@ -80,6 +81,13 @@ function AppShell() {
   const [workspaceError, setWorkspaceError] = useState('')
   const [logoutError, setLogoutError] = useState('')
   const [logoutPending, setLogoutPending] = useState(false)
+  const [trialClock, setTrialClock] = useState(Date.now())
+
+  useEffect(() => {
+    if (!venue?.trialEndsAt) return undefined
+    const timer = window.setInterval(() => setTrialClock(Date.now()), 60 * 1000)
+    return () => window.clearInterval(timer)
+  }, [venue?.trialEndsAt])
 
   useEffect(() => {
     document.documentElement.dataset.panelTheme = theme
@@ -227,6 +235,10 @@ function AppShell() {
   }
 
   const path = location.pathname
+  if (path === '/') {
+    return <Landing isAuthenticated={Boolean(user)} />
+  }
+
   if (authStatus === 'loading') {
     return <main className="auth-screen"><p className="auth-loading" role="status">{t('common.loading')}</p></main>
   }
@@ -246,6 +258,15 @@ function AppShell() {
 
   const currentPath = path === '/' ? '/dashboard' : path
   const pendingCount = reservations.filter((reservation) => reservation.status === 'PENDING').length
+  const trialEndTime = venue?.trialEndsAt ? new Date(venue.trialEndsAt).getTime() : NaN
+  const trialDaysLeft = Number.isFinite(trialEndTime)
+    ? Math.max(0, Math.ceil((trialEndTime - trialClock) / 86400000))
+    : null
+  const trialExpired = trialDaysLeft === 0 && venue?.plan !== 'PAID'
+  const configuredPaymentLink = import.meta.env.VITE_STRIPE_PAYMENT_LINK
+  const paymentLink = typeof configuredPaymentLink === 'string' && /^https:\/\//i.test(configuredPaymentLink)
+    ? configuredPaymentLink
+    : '#contact'
 
   return (
     <div className="app-shell">
@@ -268,7 +289,15 @@ function AppShell() {
         <main className="workspace">
           <div className="workspace-topline">
             <span>{t('nav.overview')} / {currentPath.slice(1).replaceAll('-', ' ').toUpperCase() || 'DASHBOARD'}</span>
-            <span>{venue?.address || '—'} <i /> {workspaceLoading ? t('common.loading') : t('nav.workspaceActive')}</span>
+            <span className="workspace-topline-status">
+              {venue?.address || '—'} <i /> {workspaceLoading ? t('common.loading') : t('nav.workspaceActive')}
+              {trialDaysLeft !== null && !trialExpired && venue?.plan !== 'PAID' && (
+                <span className="trial-status-pill">
+                  {(venue.plan === 'PILOT' ? t('billing.pilotRemaining') : t('billing.trialRemaining'))
+                    .replace('{days}', String(trialDaysLeft))}
+                </span>
+              )}
+            </span>
           </div>
           <div className="page-content">
             {!venue ? (
@@ -340,6 +369,18 @@ function AppShell() {
           </footer>
         </main>
       </div>
+      {trialExpired && (
+        <div className="trial-upgrade-overlay" role="dialog" aria-modal="true" aria-labelledby="trial-expired-title">
+          <section className="trial-upgrade-card">
+            <div className="eyebrow">BARMAN</div>
+            <h1 id="trial-expired-title">{t('billing.expiredTitle')}</h1>
+            <p>{t('billing.expiredDescription')}</p>
+            <a className="button button-primary" href={paymentLink}>
+              {t('billing.upgrade')}
+            </a>
+          </section>
+        </div>
+      )}
     </div>
   )
 }

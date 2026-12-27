@@ -3,7 +3,7 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
@@ -29,6 +29,8 @@ model Venue {
   accentColor    String        @default("#B91C1C")
   bgColor        String        @default("#111111") @map("backgroundColor")
   sectionsConfig String        @default("[{\"id\":\"hero\",\"label\":\"Hero\",\"enabled\":true},{\"id\":\"menu\",\"label\":\"Menu\",\"enabled\":true},{\"id\":\"events\",\"label\":\"Events\",\"enabled\":true}]")
+  plan           String        @default("TRIAL")
+  trialEndsAt    DateTime?
   ownerId        Int           @unique
   owner          User          @relation(fields: [ownerId], references: [id])
   reservations   Reservation[]
@@ -106,4 +108,12 @@ model Table {
   @@unique([venueId, name])
   @@index([venueId, status])
   @@map("FloorTable")
+}
+
+model StoredSession {
+  id        String   @id
+  data      String
+  expiresAt DateTime
+
+  @@index([expiresAt])
 }

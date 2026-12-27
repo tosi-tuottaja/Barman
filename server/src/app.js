@@ -2,12 +2,12 @@
 const express = require("express");
 const cors = require("cors");
 const session = require("express-session");
-const SQLiteStore = require("connect-sqlite3")(session);
 const bcrypt = require("bcryptjs");
 const path = require("node:path");
 require("dotenv").config();
 
 const prisma = require("./db");
+const PrismaSessionStore = require("./session-store");
 const {
   isObject,
   normalizedEmail,
@@ -19,6 +19,7 @@ const {
 } = require("./validation");
 
 const app = express();
+const sessionStore = new PrismaSessionStore({ prisma });
 
 const sessionSecret = process.env.SESSION_SECRET;
 
@@ -26,7 +27,52 @@ if (!sessionSecret || sessionSecret.length < 32) {
   throw new Error("SESSION_SECRET must be set to at least 32 characters.");
 }
 
-app.set("trust proxy", process.env.TRUST_PROXY === "true" ? 1 : false);
+app.set("trust proxy", 1);
+
+app.use((req, res, next) => {
+  res.set("X-Content-Type-Options", "nosniff");
+  res.set("X-Frame-Options", "SAMEORIGIN");
+  res.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  next();
+});
+
+function createRateLimiter(limit, windowMs, errorMessage) {
+  const requestsByIp = new Map();
+  let requestCount = 0;
+
+  return (req, res, next) => {
+    const now = Date.now();
+    const ip = req.ip || req.socket.remoteAddress || "unknown";
+    let bucket = requestsByIp.get(ip);
+
+    if (!bucket || bucket.resetAt <= now) {
+      bucket = { count: 0, resetAt: now + windowMs };
+      requestsByIp.set(ip, bucket);
+    }
+
+    requestCount += 1;
+    if (requestCount % 100 === 0) {
+      for (const [storedIp, storedBucket] of requestsByIp) {
+        if (storedBucket.resetAt <= now) requestsByIp.delete(storedIp);
+      }
+    }
+
+    res.set("RateLimit-Limit", String(limit));
+    res.set("RateLimit-Remaining", String(Math.max(0, limit - bucket.count)));
+    res.set("RateLimit-Reset", String(Math.ceil(bucket.resetAt / 1000)));
+    if (bucket.count >= limit) {
+      res.set("Retry-After", String(Math.max(1, Math.ceil((bucket.resetAt - now) / 1000))));
+      return res.status(429).json({ error: errorMessage });
+    }
+
+    bucket.count += 1;
+    res.set("RateLimit-Remaining", String(limit - bucket.count));
+    next();
+  };
+}
+
+const authRateLimiter = createRateLimiter(15, 15 * 60 * 1000, "Too many sign-in or registration attempts. Try again later.");
+const publicBookingRateLimiter = createRateLimiter(10, 15 * 60 * 1000, "Too many booking requests. Try again later.");
 
 const allowedOrigins = (process.env.CLIENT_URL || "http://localhost:5173")
   .split(",")
@@ -48,12 +94,6 @@ app.use((req, res, next) => {
   }
 
   next();
-});
-
-const sessionStore = new SQLiteStore({
-  db: process.env.SESSION_DB || "sessions.db",
-  dir: path.resolve(__dirname, ".."),
-  concurrentDb: true,
 });
 
 app.use(session({
@@ -117,6 +157,13 @@ function validDateString(value) {
 
 function validTimeString(value) {
   return typeof value === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
+}
+
+function sanitizeCustomCss(value) {
+  return value
+    .replace(/[<>]/g, "")
+    .replace(/javascript\s*:/gi, "")
+    .replace(/@import\b/gi, "");
 }
 
 function timeInMinutes(value) {
@@ -212,19 +259,19 @@ app.get("/api/health/database", async (req, res) => {
 
 // AUTHENTICATION
 
-app.post("/api/auth/register", async (req, res) => {
+app.post(["/api/auth/register", "/api/register"], authRateLimiter, async (req, res) => {
   try {
-    const { name, email, password, barName, setupCode } = req.body;
-
-    if (!process.env.SETUP_CODE) {
-      return res.status(503).json({
-        error: "Registration is disabled. Configure SETUP_CODE in server/.env first.",
-      });
+    const { name, email, password, barName, promoCode } = req.body;
+    if (promoCode !== undefined && (typeof promoCode !== "string" || promoCode.length > 100)) {
+      return res.status(400).json({ error: "Promo code must be a string of 100 characters or fewer." });
     }
-
-    if (setupCode !== process.env.SETUP_CODE) {
-      return res.status(403).json({ error: "Invalid setup code." });
-    }
+    const submittedPromoCode = typeof promoCode === "string" ? promoCode.trim() : "";
+    const configuredPromoCode = process.env.PROMO_CODE?.trim() || "";
+    const isPilot = Boolean(
+      configuredPromoCode
+      && submittedPromoCode
+      && submittedPromoCode.toLowerCase() === configuredPromoCode.toLowerCase(),
+    );
 
     const cleanName = trimmedString(name, 100);
     const cleanEmail = normalizedEmail(email);
@@ -248,6 +295,7 @@ app.post("/api/auth/register", async (req, res) => {
 
     const passwordHash = await bcrypt.hash(password, 12);
 
+    const trialEndsAt = new Date(Date.now() + (isPilot ? 60 : 14) * 24 * 60 * 60 * 1000);
     const user = await prisma.user.create({
       data: {
         name: cleanName,
@@ -257,6 +305,8 @@ app.post("/api/auth/register", async (req, res) => {
           create: {
             name: cleanBarName,
             slug,
+            plan: isPilot ? "PILOT" : "TRIAL",
+            trialEndsAt,
           },
         },
       },
@@ -278,7 +328,7 @@ app.post("/api/auth/register", async (req, res) => {
   }
 });
 
-app.post("/api/auth/login", async (req, res) => {
+app.post(["/api/auth/login", "/api/login"], authRateLimiter, async (req, res) => {
   try {
     const { email, password } = req.body;
     const cleanEmail = normalizedEmail(email);
@@ -467,7 +517,7 @@ app.get("/api/public/:slug/availability", async (req, res) => {
 
 // PUBLIC RESERVATION FORM
 
-app.post("/api/public/:slug/reservations", async (req, res) => {
+app.post("/api/public/:slug/reservations", publicBookingRateLimiter, async (req, res) => {
   try {
     const name = trimmedString(req.body.guestName ?? req.body.customerName, 100);
     const rawEmail = req.body.guestEmail ?? req.body.customerEmail;
@@ -612,14 +662,24 @@ app.put("/api/venue", requireAuth, async (req, res) => {
     }
 
     if (req.body.sectionsConfig !== undefined) {
-      const config = typeof req.body.sectionsConfig === "string"
+      const sourceConfig = typeof req.body.sectionsConfig === "string"
         ? req.body.sectionsConfig
         : JSON.stringify(req.body.sectionsConfig);
+      let parsedConfig;
       try {
-        JSON.parse(config);
+        parsedConfig = JSON.parse(sourceConfig);
       } catch {
         return res.status(400).json({ error: "sectionsConfig must contain valid JSON." });
       }
+      if (parsedConfig && !Array.isArray(parsedConfig) && typeof parsedConfig === "object") {
+        if (parsedConfig.customCss !== undefined && typeof parsedConfig.customCss !== "string") {
+          return res.status(400).json({ error: "customCss must be a string." });
+        }
+        if (typeof parsedConfig.customCss === "string") {
+          parsedConfig.customCss = sanitizeCustomCss(parsedConfig.customCss);
+        }
+      }
+      const config = JSON.stringify(parsedConfig);
       if (config.length > 10000) {
         return res.status(400).json({ error: "sectionsConfig is too large." });
       }
@@ -1309,6 +1369,17 @@ app.delete("/api/floor-plan/:id", requireAuth, async (req, res) => {
   }
 });
 
+if (process.env.NODE_ENV === "production") {
+  const clientBuildDirectory = path.resolve(__dirname, "../../client/dist");
+  app.use(express.static(clientBuildDirectory));
+  app.get("/{*path}", (req, res, next) => {
+    if (req.path === "/api" || req.path.startsWith("/api/")) return next();
+    res.sendFile(path.join(clientBuildDirectory, "index.html"), (error) => {
+      if (error) next(error);
+    });
+  });
+}
+
 app.use("/api", (req, res) => {
   res.status(404).json({ error: "API endpoint not found." });
 });
@@ -1329,9 +1400,6 @@ app.use((error, req, res, next) => {
 });
 
 app.locals.close = async () => {
-  await new Promise((resolve, reject) => {
-    sessionStore.db.close((error) => (error ? reject(error) : resolve()));
-  });
   await prisma.$disconnect();
 };
 

@@ -1,0 +1,27 @@
+databases:
+  - name: barman-postgres
+    plan: free
+    databaseName: barman
+    user: barman
+
+services:
+  - type: web
+    name: barman
+    runtime: node
+    plan: free
+    buildCommand: npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: barman-postgres
+          property: connectionString
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: PROMO_CODE
+        sync: false
+      - key: VITE_STRIPE_PAYMENT_LINK
+        sync: false

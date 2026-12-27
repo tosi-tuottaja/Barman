@@ -18,6 +18,13 @@ const defaultSections = [
   { id: 'hours', enabled: true },
 ]
 
+function sanitizeCustomCss(value) {
+  return value
+    .replace(/[<>]/g, '')
+    .replace(/javascript\s*:/gi, '')
+    .replace(/@import\b/gi, '')
+}
+
 function readPublicConfig(config) {
   try {
     const parsed = typeof config === 'string' ? JSON.parse(config) : config
@@ -33,7 +40,9 @@ function readPublicConfig(config) {
       : sections
     return {
       sections: orderedSections,
-      customCss: !Array.isArray(parsed) && typeof parsed?.customCss === 'string' ? parsed.customCss : '',
+      customCss: !Array.isArray(parsed) && typeof parsed?.customCss === 'string'
+        ? sanitizeCustomCss(parsed.customCss)
+        : '',
     }
   } catch (error) {
     console.error('Unable to parse public venue configuration.', error)

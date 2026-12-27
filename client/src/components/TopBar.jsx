@@ -1,9 +1,10 @@
 import { Bell, CircleUserRound, LogOut, Palette } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import LanguageToggle from './LanguageToggle'
 import { useLanguage } from '../context/useLanguage'
 
 export default function TopBar({ user, theme, onToggleTheme, onLogout, logoutPending, logoutError }) {
-  const { language, setLanguage, t } = useLanguage()
+  const { t } = useLanguage()
 
   return (
     <header className="topbar">
@@ -31,17 +32,7 @@ export default function TopBar({ user, theme, onToggleTheme, onLogout, logoutPen
       </div>
 
       <div className="topbar-right">
-        <button
-          className="language-toggle"
-          type="button"
-          onClick={() => setLanguage(language === 'en' ? 'fi' : 'en')}
-          aria-label={language === 'en' ? 'Vaihda suomeksi' : 'Switch to English'}
-          title={language === 'en' ? 'Vaihda suomeksi' : 'Switch to English'}
-        >
-          <span className={language === 'en' ? 'selected' : ''}>EN</span>
-          <i />
-          <span className={language === 'fi' ? 'selected' : ''}>FI</span>
-        </button>
+        <LanguageToggle />
 
         <button className="icon-button" type="button" aria-label="Notifications">
           <Bell size={17} />

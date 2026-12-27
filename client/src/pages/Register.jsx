@@ -1,12 +1,15 @@
 import { useState } from 'react'
 import { ArrowRight } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import LanguageToggle from '../components/LanguageToggle'
+import { useLanguage } from '../context/useLanguage'
 
 export default function Register({ onSubmit, serverError, onRetry }) {
+  const { t } = useLanguage()
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [barName, setBarName] = useState('')
-  const [setupCode, setSetupCode] = useState('')
+  const [promoCode, setPromoCode] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [formError, setFormError] = useState('')
@@ -17,7 +20,7 @@ export default function Register({ onSubmit, serverError, onRetry }) {
     setFormError('')
 
     if (password !== confirmPassword) {
-      setFormError('Passwords do not match.')
+      setFormError(t('auth.passwordMismatch'))
       return
     }
 
@@ -28,7 +31,7 @@ export default function Register({ onSubmit, serverError, onRetry }) {
         name: name.trim(),
         email: email.trim(),
         barName: barName.trim(),
-        setupCode: setupCode.trim(),
+        promoCode: promoCode.trim() || undefined,
         password,
       })
     } catch (error) {
@@ -41,21 +44,24 @@ export default function Register({ onSubmit, serverError, onRetry }) {
   return (
     <main className="auth-screen">
       <section className="auth-card" aria-labelledby="register-title">
-        <Link className="brand auth-brand" to="/register">
-          <span className="brand-mark">B</span>
-          <span>BARMAN<span className="brand-period">.</span></span>
-        </Link>
+        <div className="auth-card-header">
+          <Link className="brand auth-brand" to="/">
+            <span className="brand-mark">B</span>
+            <span>BARMAN<span className="brand-period">.</span></span>
+          </Link>
+          <LanguageToggle />
+        </div>
 
-        <div className="eyebrow">ACCOUNT / CREATE</div>
-        <h1 id="register-title">Set up your venue.</h1>
-        <p className="auth-description">Create an account to start managing your bar.</p>
+        <div className="eyebrow">{t('auth.registerEyebrow')}</div>
+        <h1 id="register-title">{t('auth.registerTitle')}</h1>
+        <p className="auth-description">{t('auth.registerDescription')}</p>
 
         {(serverError || formError) && (
           <div className="auth-alert" role="alert">
             <span>{formError || serverError}</span>
             {serverError && (
               <button type="button" className="text-button" onClick={onRetry}>
-                Retry connection
+                {t('auth.retry')}
               </button>
             )}
           </div>
@@ -63,7 +69,7 @@ export default function Register({ onSubmit, serverError, onRetry }) {
 
         <form className="auth-form" onSubmit={handleSubmit}>
           <label className="field">
-            <span>YOUR NAME</span>
+            <span>{t('auth.name')}</span>
             <input
               name="name"
               autoComplete="name"
@@ -74,7 +80,7 @@ export default function Register({ onSubmit, serverError, onRetry }) {
           </label>
 
           <label className="field">
-            <span>EMAIL</span>
+            <span>{t('auth.email')}</span>
             <input
               type="email"
               name="email"
@@ -86,7 +92,7 @@ export default function Register({ onSubmit, serverError, onRetry }) {
           </label>
 
           <label className="field">
-            <span>VENUE NAME</span>
+            <span>{t('auth.venueName')}</span>
             <input
               name="barName"
               autoComplete="organization"
@@ -97,18 +103,17 @@ export default function Register({ onSubmit, serverError, onRetry }) {
           </label>
 
           <label className="field">
-            <span>SETUP CODE</span>
+            <span>{t('auth.promoCode')}</span>
             <input
-              name="setupCode"
+              name="promoCode"
               autoComplete="off"
-              required
-              value={setupCode}
-              onChange={(event) => setSetupCode(event.target.value)}
+              value={promoCode}
+              onChange={(event) => setPromoCode(event.target.value)}
             />
           </label>
 
           <label className="field">
-            <span>PASSWORD</span>
+            <span>{t('auth.password')}</span>
             <input
               type="password"
               name="password"
@@ -121,7 +126,7 @@ export default function Register({ onSubmit, serverError, onRetry }) {
           </label>
 
           <label className="field">
-            <span>CONFIRM PASSWORD</span>
+            <span>{t('auth.confirmPassword')}</span>
             <input
               type="password"
               name="confirmPassword"
@@ -134,18 +139,17 @@ export default function Register({ onSubmit, serverError, onRetry }) {
           </label>
 
           <button className="button button-primary auth-submit" type="submit" disabled={submitting}>
-            {submitting ? 'Creating account...' : 'Create account'}
+            {submitting ? t('auth.creatingAccount') : t('auth.createAccount')}
             {!submitting && <ArrowRight size={16} />}
           </button>
         </form>
 
-        <p className="auth-note">Ask your administrator for the setup code.</p>
         <p className="auth-switch">
-          Already registered? <Link to="/login">Sign in</Link>
+          {t('auth.loginPrompt')} <Link to="/login">{t('auth.loginLink')}</Link>
         </p>
       </section>
 
-      <p className="auth-footer">BARMAN VENUE MANAGEMENT SYSTEM</p>
+      <p className="auth-footer">{t('auth.footer')}</p>
     </main>
   )
 }

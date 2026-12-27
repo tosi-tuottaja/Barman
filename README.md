@@ -8,9 +8,9 @@ BARMAN brings the essentials of venue management into one focused workspace: a d
 
 ### Requirements
 
-- Node.js 20.19+ or 22.12+
+- Node.js 22.12+
 - npm
-- Windows PowerShell (commands below use PowerShell syntax)
+- PostgreSQL (local development) or a Render PostgreSQL database
 
 ### 1. Set up the backend
 
@@ -22,19 +22,19 @@ npm ci
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-Open `server/.env`. Replace the `SESSION_SECRET` placeholder with a random value at least 32 characters long. Generate one with:
+Open `server/.env` and set `DATABASE_URL` to your PostgreSQL connection string. Replace the `SESSION_SECRET` placeholder with a random value at least 32 characters long. Generate one with:
 
 ```powershell
 node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))"
 ```
 
-Copy the result into `SESSION_SECRET`. Choose a private value for `SETUP_CODE`; you will need it when creating your account. The default database is local SQLite, so no database server is required.
+Copy the result into `SESSION_SECRET`. `PROMO_CODE` is optional; matching it during registration starts a 60-day pilot instead of the standard 14-day trial.
 
-Initialize the database and start the API:
+Generate the Prisma client, create/update the database schema, and start the API:
 
 ```powershell
 npx prisma generate
-npx prisma migrate deploy
+npx prisma db push
 npm run dev
 ```
 
@@ -54,7 +54,13 @@ Open **http://localhost:5173** in your browser. Keep both terminals running whil
 
 ### 3. Create your account
 
-Go to **http://localhost:5173/register** and enter the `SETUP_CODE` from `server/.env`. After registration, sign in at **http://localhost:5173/login**.
+Go to **http://localhost:5173/register** and create an account. Enter the optional promo code for a 60-day pilot. Without it, new venues receive a 14-day trial.
+
+### Deploy to Render
+
+The root `render.yaml` defines one free web service and its PostgreSQL database. Create a Blueprint from the repository, provide an optional `PROMO_CODE` and `VITE_STRIPE_PAYMENT_LINK`, then deploy. The build serves the compiled React app and API from the same Node service. The `DATABASE_URL` environment variable must be available to the build so Prisma can push the schema.
+
+For a manual deployment, use the root `npm run build` and `npm start` scripts and set `NODE_ENV=production`, `DATABASE_URL`, and a random `SESSION_SECRET` of at least 32 characters.
 
 ## Using BARMAN
 
@@ -67,16 +73,16 @@ After signing in, use the navigation on the left to move between the main areas:
 - **Website studio** — preview and adjust the public-facing venue page.
 - **Settings** — view venue configuration.
 
-Use the moon/sun button beside the BARMAN logo to switch between light and dark appearance. Your choice is saved in this browser. Select **View public website** in the sidebar to open the preview, or use **Sign out** to end your session.
+Use the FI | EN pill to switch languages. Select **View public website** in the sidebar to open the venue page, or use **Sign out** to end your session.
 
 ## What’s included
 
 - Venue dashboard and management screens
 - Light and dark appearance modes
-- Account registration and sign-in
-- Express API with Prisma and a local SQLite database
-
-**Current scope:** Account sessions use the backend. The management screens currently use local demo data and do not yet save changes through the API. The public website is a preview and does not accept reservations.
+- Account registration, sign-in, and promo-code trials
+- Express API with PostgreSQL-backed venue and session data
+- Public venue pages with direct online bookings
+- Combined production server for the React app and API
 
 ## Development journey
 
@@ -97,7 +103,7 @@ A brief timeline of the project
 
 ## Quality checks
 
-Run the backend tests:
+Run the backend tests (which use an isolated temporary SQLite database):
 
 ```powershell
 cd .\server

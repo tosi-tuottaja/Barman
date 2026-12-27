@@ -14,3 +14,6 @@ dist/
 *.db-journal
 *.db-shm
 *.db-wal
+server/test/generated-client/
+server/test/schema.test.prisma
+.neon
