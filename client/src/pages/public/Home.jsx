@@ -239,6 +239,8 @@ export default function PublicPreview({ slug }) {
     return <main className="public-loading" role="alert">{loadError || 'Venue could not be loaded.'}</main>
   }
 
+  const heroImageSrc = venue.heroImageUrl || '/demo-hero.jpg'
+
   return (
     <div className="public-site live-public-site" style={cssVars}>
       {venueConfig.customCss && <style data-venue-custom-css>{venueConfig.customCss}</style>}
@@ -260,35 +262,86 @@ export default function PublicPreview({ slug }) {
       </header>
 
       <main id="public-home" className="public-sections-layout">
-        {enabledSections.has('hero') && <section className="public-hero" style={{ order: sectionOrder('hero') }}>
-          <div className="public-hero-copy">
-            <div className="eyebrow">{venue.address}</div>
-            <h1>{venueHeadline}</h1>
-            <p>{venueSubheadline}</p>
-            <button className="button button-primary" type="button" onClick={openBooking}>
-              {language === 'fi' ? 'Varaa pöytä' : 'Reserve a Table'} <ArrowRight size={16} />
-            </button>
-          </div>
-          <div
-            className="public-hero-art"
-            role="img"
+        {enabledSections.has('hero') && (
+          <section
+            className="public-hero public-hero--fullbleed"
             aria-label={language === 'fi' ? 'Ravintolan tunnelmallinen sisustus' : 'Atmospheric restaurant interior'}
             style={{
-              backgroundImage: `linear-gradient(180deg, #10110e12 25%, #10110edb 100%), url("${venue.heroImageUrl || '/demo-hero.jpg'}")`,
-              backgroundPosition: 'center',
-              backgroundSize: 'cover',
+              order: sectionOrder('hero'),
+              position: 'relative',
+              display: 'block',
+              width: '100%',
+              minHeight: '72vh',
+              overflow: 'hidden',
+              backgroundColor: 'var(--venue-bg)',
             }}
           >
-            <div className="hero-art-overlay" />
-            <div className="hero-art-inner">
-              <span className="hero-art-kicker">{language === 'fi' ? 'HELSINKI · RAVINTOLA' : 'HELSINKI · RESTAURANT'}</span>
-              <div className="hero-hours-badge">
-                <span>{language === 'fi' ? 'AUKIOLOAJAT' : 'OPENING HOURS'}</span>
-                <strong>{venue.openingHours}</strong>
+            <div
+              aria-hidden="true"
+              style={{
+                position: 'absolute',
+                inset: 0,
+                backgroundImage: `url("${heroImageSrc}")`,
+                backgroundPosition: 'center',
+                backgroundSize: 'cover',
+                backgroundRepeat: 'no-repeat',
+              }}
+            />
+            <div
+              aria-hidden="true"
+              style={{
+                position: 'absolute',
+                inset: 0,
+                background:
+                  'linear-gradient(90deg, rgba(16, 17, 14, 0.88) 0%, rgba(16, 17, 14, 0.62) 55%, rgba(16, 17, 14, 0.42) 100%)',
+              }}
+            />
+            <div
+              className="public-hero-copy"
+              style={{
+                position: 'relative',
+                zIndex: 1,
+                maxWidth: '1200px',
+                margin: '0 auto',
+                padding: '5rem 2rem',
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+                minHeight: '72vh',
+                gap: '2rem',
+              }}
+            >
+              <div>
+                <div className="eyebrow">{venue.address}</div>
+                <h1>{venueHeadline}</h1>
+                <p>{venueSubheadline}</p>
+                <button className="button button-primary" type="button" onClick={openBooking}>
+                  {language === 'fi' ? 'Varaa pöytä' : 'Reserve a Table'} <ArrowRight size={16} />
+                </button>
+              </div>
+              <div
+                className="hero-art-inner"
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '1rem',
+                }}
+              >
+                <span className="hero-art-kicker">
+                  {language === 'fi' ? 'HELSINKI · RAVINTOLA' : 'HELSINKI · RESTAURANT'}
+                </span>
+                {venue.openingHours && (
+                  <div className="hero-hours-badge">
+                    <span>{language === 'fi' ? 'AUKIOLOAJAT' : 'OPENING HOURS'}</span>
+                    <strong>{venue.openingHours}</strong>
+                  </div>
+                )}
               </div>
             </div>
-          </div>
-        </section>}
+          </section>
+        )}
 
         {enabledSections.has('menu') && <section id="public-menu" className="public-section" style={{ order: sectionOrder('menu') }}>
           <div className="public-section-heading">
