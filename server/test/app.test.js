@@ -106,6 +106,67 @@ test("API supports the authenticated venue-management lifecycle", async () => {
   assert.equal((await responseJson(session)).user.name, "First Owner");
   assert.equal((await request("/bar")).status, 200);
 
+  const venueSettings = await request("/venue");
+  assert.equal((await responseJson(venueSettings)).venue.slug, "first-cafe");
+  const venueUpdate = await request("/venue", {
+    method: "PUT",
+    body: { headline: "A new night out" },
+  });
+  assert.equal((await responseJson(venueUpdate)).venue.headline, "A new night out");
+
+  const liveTableCreation = await request("/tables", {
+    method: "POST",
+    body: { name: "N-01", capacity: 4, zone: "Bar" },
+  });
+  assert.equal(liveTableCreation.status, 201);
+  const liveTable = (await responseJson(liveTableCreation)).table;
+  const liveTableUpdate = await request(`/tables/${liveTable.id}`, {
+    method: "PATCH",
+    body: { zone: "Terrace", capacity: 6 },
+  });
+  assert.equal((await responseJson(liveTableUpdate)).table.zone, "Terrace");
+
+  const publicDate = new Date(Date.now() + 4 * 86400000).toISOString().slice(0, 10);
+  const availability = await request(`/public/first-cafe/availability?date=${publicDate}&partySize=2`, {
+    authenticated: false,
+  });
+  assert.equal((await responseJson(availability)).slots[0].available, true);
+
+  const liveBookingResponse = await request("/public/first-cafe/reservations", {
+    method: "POST",
+    authenticated: false,
+    body: {
+      guestName: "Live Guest",
+      guestPhone: "+358401234567",
+      partySize: 2,
+      date: publicDate,
+      time: "18:00",
+    },
+  });
+  assert.equal(liveBookingResponse.status, 201);
+  const liveBookingData = await responseJson(liveBookingResponse);
+  assert.equal(liveBookingData.venueName, "First Café");
+  const liveBooking = liveBookingData.reservation;
+  assert.equal((await responseJson(await request("/public/default", { authenticated: false }))).venue.slug, "first-cafe");
+  const bookedAvailability = await request(`/public/first-cafe/availability?date=${publicDate}&partySize=2`, {
+    authenticated: false,
+  });
+  assert.equal((await responseJson(bookedAvailability)).slots[2].available, false);
+  assert.equal((await request(`/reservations/${liveBooking.id}`, { method: "DELETE" })).status, 200);
+
+  const liveEventCreation = await request("/events", {
+    method: "POST",
+    body: { title: "Thursday Jazz", date: publicDate, time: "20:30" },
+  });
+  assert.equal(liveEventCreation.status, 201);
+  const liveEvent = (await responseJson(liveEventCreation)).event;
+  const liveEventUpdate = await request(`/events/${liveEvent.id}`, {
+    method: "PATCH",
+    body: { time: "21:00" },
+  });
+  assert.equal((await responseJson(liveEventUpdate)).event.time, "21:00");
+  assert.equal((await request(`/events/${liveEvent.id}`, { method: "DELETE" })).status, 200);
+
   const menuCreation = await request("/menu", {
     method: "POST",
     body: { name: "House lemonade", priceCents: 650, category: "Drinks" },
@@ -121,9 +182,11 @@ test("API supports the authenticated venue-management lifecycle", async () => {
 
   const menuUpdate = await request(`/menu/${menuItem.id}`, {
     method: "PATCH",
-    body: { available: false },
+    body: { available: false, price: 6.5 },
   });
-  assert.equal((await responseJson(menuUpdate)).menuItem.available, false);
+  const updatedMenuItem = (await responseJson(menuUpdate)).menuItem;
+  assert.equal(updatedMenuItem.available, false);
+  assert.equal(updatedMenuItem.price, 6.5);
   const ownershipMenuCreation = await request("/menu", {
     method: "POST",
     body: { name: "Owner-only item", priceCents: 500 },
@@ -200,6 +263,33 @@ test("API supports the authenticated venue-management lifecycle", async () => {
   const reservations = await request("/reservations");
   assert.equal((await responseJson(reservations)).reservations.length, 2);
 
+  const seatedReservationResponse = await request("/reservations", {
+    method: "POST",
+    body: {
+      guestName: "Walk-in Guest",
+      partySize: 2,
+      date: publicDate,
+      time: "17:00",
+      tableId: liveTable.id,
+      status: "SEATED",
+    },
+  });
+  assert.equal(seatedReservationResponse.status, 201);
+  const seatedReservation = (await responseJson(seatedReservationResponse)).reservation;
+  const liveTables = (await responseJson(await request("/tables"))).tables;
+  assert.equal(liveTables.find((item) => item.id === liveTable.id).status, "OCCUPIED");
+  const seatedUpdate = await request(`/reservations/${seatedReservation.id}`, {
+    method: "PATCH",
+    body: { status: "COMPLETED", time: "17:30", partySize: 3, notes: "Checked out" },
+  });
+  const completedReservation = (await responseJson(seatedUpdate)).reservation;
+  assert.equal(completedReservation.status, "COMPLETED");
+  assert.equal(completedReservation.time, "17:30");
+  assert.equal(completedReservation.partySize, 3);
+  assert.equal((await responseJson(await request("/tables"))).tables.find((item) => item.id === liveTable.id).status, "AVAILABLE");
+  assert.equal((await request(`/reservations/${seatedReservation.id}`, { method: "DELETE" })).status, 200);
+  assert.equal((await request(`/tables/${liveTable.id}`, { method: "DELETE" })).status, 200);
+
   const menuDelete = await request(`/menu/${menuItem.id}`, { method: "DELETE" });
   assert.equal(menuDelete.status, 200);
   const eventDelete = await request(`/events/${event.id}`, { method: "DELETE" });
@@ -207,12 +297,12 @@ test("API supports the authenticated venue-management lifecycle", async () => {
   const tableDelete = await request(`/floor-plan/${table.id}`, { method: "DELETE" });
   assert.equal(tableDelete.status, 200);
 
-  const venueUpdate = await request("/bar", {
+  const barSettingsUpdate = await request("/bar", {
     method: "PATCH",
     body: { description: "A neighborhood bar", accentColor: "#123456" },
   });
-  assert.equal(venueUpdate.status, 200);
-  assert.equal((await responseJson(venueUpdate)).bar.accentColor, "#123456");
+  assert.equal(barSettingsUpdate.status, 200);
+  assert.equal((await responseJson(barSettingsUpdate)).bar.accentColor, "#123456");
 
   const secondRegistration = await request("/auth/register", {
     method: "POST",
@@ -229,6 +319,22 @@ test("API supports the authenticated venue-management lifecycle", async () => {
 
   const secondOwnerMenu = await request("/menu");
   assert.deepEqual((await responseJson(secondOwnerMenu)).menuItems, []);
+
+  const unavailableBooking = await request("/public/second-bar/reservations", {
+    method: "POST",
+    authenticated: false,
+    body: {
+      guestName: "No Table Guest",
+      guestPhone: "+358401112233",
+      partySize: 2,
+      date: new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10),
+      time: "18:00",
+    },
+  });
+  assert.equal(unavailableBooking.status, 409);
+  assert.deepEqual(await responseJson(unavailableBooking), {
+    error: "No tables available for that time slot.",
+  });
 
   const crossVenueUpdate = await request(`/menu/${ownershipMenuItem.id}`, {
     method: "PATCH",

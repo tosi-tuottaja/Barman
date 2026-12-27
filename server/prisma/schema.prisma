@@ -12,80 +12,98 @@ model User {
   name         String
   email        String   @unique
   passwordHash String
-  bar          Bar?
+  venue        Venue?
   createdAt    DateTime @default(now())
 }
 
-model Bar {
-  id              Int           @id @default(autoincrement())
-  name            String
-  slug            String        @unique
-  description     String        @default("")
-  address         String        @default("")
-  accentColor     String        @default("#a52a32")
-  backgroundColor String        @default("#101112")
-  logoUrl         String?
-  ownerId         Int           @unique
-  owner           User          @relation(fields: [ownerId], references: [id])
-  reservations    Reservation[]
-  menuItems       MenuItem[]
-  events          Event[]
-  floorTables     FloorTable[]
-  createdAt       DateTime      @default(now())
+model Venue {
+  id             Int           @id @default(autoincrement())
+  name           String
+  slug           String        @unique
+  headline       String        @default("YOUR NIGHT. YOUR PLACE.")
+  subheadline    String        @default("Carefully crafted drinks, good music and a place to lose track of time.")
+  description    String        @default("")
+  address        String        @default("Helsinki, Finland")
+  openingHours   String        @default("Tue–Thu 16–00, Fri–Sat 16–02")
+  heroImageUrl   String?       @map("logoUrl")
+  accentColor    String        @default("#B91C1C")
+  bgColor        String        @default("#111111") @map("backgroundColor")
+  sectionsConfig String        @default("[{\"id\":\"hero\",\"label\":\"Hero\",\"enabled\":true},{\"id\":\"menu\",\"label\":\"Menu\",\"enabled\":true},{\"id\":\"events\",\"label\":\"Events\",\"enabled\":true}]")
+  ownerId        Int           @unique
+  owner          User          @relation(fields: [ownerId], references: [id])
+  reservations   Reservation[]
+  menuItems      MenuItem[]
+  events         Event[]
+  tables         Table[]
+  createdAt      DateTime      @default(now())
+
+  @@map("Bar")
 }
 
 model Reservation {
-  id            Int      @id @default(autoincrement())
-  barId         Int
-  bar           Bar      @relation(fields: [barId], references: [id], onDelete: Cascade)
-  customerName  String
-  customerEmail String
-  reservationAt DateTime
-  guestCount    Int
-  status        String   @default("PENDING")
-  notes         String   @default("")
-  createdAt     DateTime @default(now())
+  id            Int       @id @default(autoincrement())
+  venueId       Int       @map("barId")
+  venue         Venue     @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  tableId       Int?
+  table         Table?    @relation(fields: [tableId], references: [id], onDelete: SetNull)
+  guestName     String    @map("customerName")
+  guestEmail    String?   @map("customerEmail")
+  guestPhone    String?
+  partySize     Int       @map("guestCount")
+  date          String    @default("")
+  time          String    @default("")
+  status        String    @default("PENDING")
+  notes         String?
+  reservationAt DateTime?
+  createdAt     DateTime  @default(now())
 
-  @@index([barId, reservationAt])
+  @@index([venueId, date, time])
+  @@index([venueId, reservationAt])
 }
 
 model MenuItem {
   id          Int      @id @default(autoincrement())
-  barId       Int
-  bar         Bar      @relation(fields: [barId], references: [id], onDelete: Cascade)
+  venueId     Int      @map("barId")
+  venue       Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
   name        String
   description String   @default("")
+  price       Float    @default(0)
   priceCents  Int
   category    String   @default("Drinks")
   available   Boolean  @default(true)
   createdAt   DateTime @default(now())
 
-  @@index([barId])
+  @@index([venueId])
 }
 
 model Event {
   id          Int      @id @default(autoincrement())
-  barId       Int
-  bar         Bar      @relation(fields: [barId], references: [id], onDelete: Cascade)
+  venueId     Int      @map("barId")
+  venue       Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
   title       String
   description String   @default("")
+  date        String   @default("")
+  time        String   @default("")
   startsAt    DateTime
   imageUrl    String?
   published   Boolean  @default(false)
   createdAt   DateTime @default(now())
 
-  @@index([barId, startsAt])
+  @@index([venueId, startsAt])
 }
 
-model FloorTable {
-  id        Int      @id @default(autoincrement())
-  barId     Int
-  bar       Bar      @relation(fields: [barId], references: [id], onDelete: Cascade)
-  name      String
-  seats     Int
-  status    String   @default("AVAILABLE")
-  createdAt DateTime @default(now())
+model Table {
+  id           Int           @id @default(autoincrement())
+  venueId      Int           @map("barId")
+  venue        Venue         @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  name         String
+  capacity     Int           @map("seats")
+  zone         String        @default("Main Floor")
+  status       String        @default("AVAILABLE")
+  reservations Reservation[]
+  createdAt    DateTime      @default(now())
 
-  @@unique([barId, name])
-  @@index([barId, status])
+  @@unique([venueId, name])
+  @@index([venueId, status])
+  @@map("FloorTable")
 }
