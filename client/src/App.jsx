@@ -236,7 +236,31 @@ function AppShell() {
 
   const path = location.pathname
   if (path === '/') {
-    return <Landing isAuthenticated={Boolean(user)} />
+    return (
+      <Landing
+        isAuthenticated={Boolean(user)}
+        onDemoLogin={(session) => {
+          applySession(session)
+          navigate('/dashboard', { replace: true })
+        }}
+      />
+    )
+  }
+
+  if (path === '/demo') {
+    if (authStatus === 'loading') {
+      return <main className="auth-screen"><p className="auth-loading" role="status">{t('common.loading')}</p></main>
+    }
+    return (
+      <Landing
+        isAuthenticated={Boolean(user)}
+        autoStartDemo
+        onDemoLogin={(session) => {
+          applySession(session)
+          navigate('/dashboard', { replace: true })
+        }}
+      />
+    )
   }
 
   if (authStatus === 'loading') {
@@ -300,6 +324,21 @@ function AppShell() {
               )}
             </span>
           </div>
+          {user?.email?.toLowerCase() === 'demo@barman.fi' && (
+            <div
+              role="status"
+              style={{
+                padding: '0.45rem 1rem',
+                borderBottom: '1px solid color-mix(in srgb, var(--accent) 18%, transparent)',
+                background: 'color-mix(in srgb, var(--accent) 5%, var(--bg-panel))',
+                color: 'var(--accent)',
+                fontSize: '0.7rem',
+                letterSpacing: '0.04em',
+              }}
+            >
+              {t('landing.demoMode')}
+            </div>
+          )}
           <div className="page-content">
             {!venue ? (
               workspaceError ? (

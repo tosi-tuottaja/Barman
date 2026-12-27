@@ -1,15 +1,39 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Armchair, ArrowRight, ArrowUpRight, CalendarCheck2, Globe2 } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import { api } from '../api'
 import LanguageToggle from '../components/LanguageToggle'
 import { useLanguage } from '../context/useLanguage'
 
-export default function Landing({ isAuthenticated }) {
+export default function Landing({ isAuthenticated, onDemoLogin, autoStartDemo = false }) {
   const { t } = useLanguage()
+  const [demoLoading, setDemoLoading] = useState(false)
+  const [demoError, setDemoError] = useState('')
+  const autoStarted = useRef(false)
   const features = [
     { icon: Armchair, title: t('landing.floorTitle'), description: t('landing.floorBody') },
     { icon: CalendarCheck2, title: t('landing.bookingTitle'), description: t('landing.bookingBody') },
     { icon: Globe2, title: t('landing.websiteTitle'), description: t('landing.websiteBody') },
   ]
+
+  const startDemo = useCallback(async () => {
+    setDemoLoading(true)
+    setDemoError('')
+    try {
+      const session = await api.post('/demo-login', {})
+      await onDemoLogin(session)
+    } catch (error) {
+      setDemoError(error.message)
+    } finally {
+      setDemoLoading(false)
+    }
+  }, [onDemoLogin])
+
+  useEffect(() => {
+    if (!autoStartDemo || autoStarted.current) return
+    autoStarted.current = true
+    startDemo()
+  }, [autoStartDemo, startDemo])
 
   return (
     <main className="landing-site">
@@ -19,7 +43,7 @@ export default function Landing({ isAuthenticated }) {
           <span>BARMAN<span>.</span></span>
         </Link>
         <nav className="landing-nav">
-          <Link to="/v/barman-ravintola">{t('landing.demo')}</Link>
+          <Link to="/v/barman-ravintola">{t('landing.customerDemo')}</Link>
           <LanguageToggle />
           {isAuthenticated ? (
             <Link className="landing-nav-link" to="/dashboard">{t('landing.dashboard')}</Link>
@@ -38,14 +62,15 @@ export default function Landing({ isAuthenticated }) {
           <h1>{t('landing.hero')}</h1>
           <p>{t('landing.subheadline')}</p>
           <div className="landing-hero-actions">
-            <Link className="button button-primary" to={isAuthenticated ? '/dashboard' : '/register'}>
-              {isAuthenticated ? t('landing.dashboard') : t('landing.startCta')}
+            <button className="button button-primary" type="button" onClick={startDemo} disabled={demoLoading}>
+              {demoLoading ? t('landing.demoLoading') : t('landing.controlPanelDemo')}
               <ArrowRight size={17} />
-            </Link>
+            </button>
             <Link className="landing-text-link" to="/v/barman-ravintola">
-              {t('landing.demo')}
+              {t('landing.customerDemo')}
             </Link>
           </div>
+          {demoError && <p className="form-error" role="alert">{demoError}</p>}
           <div className="landing-pricing-line">{t('landing.pricing')}</div>
         </div>
         <div className="landing-product-card" aria-label={t('landing.previewLabel')}>

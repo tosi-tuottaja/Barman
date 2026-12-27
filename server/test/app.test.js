@@ -502,6 +502,19 @@ test("API supports the authenticated venue-management lifecycle", async () => {
   }
   assert.equal(authLimitReached, true);
 
+  const demoLogin = await request("/demo-login", {
+    method: "POST",
+    body: {},
+    authenticated: false,
+  });
+  assert.equal(demoLogin.status, 200);
+  assert.equal(demoLogin.headers.get("ratelimit-limit"), "10");
+  assert.equal((await responseJson(demoLogin)).user.email, "demo@barman.fi");
+  const demoSession = await request("/auth/me");
+  assert.equal(demoSession.status, 200);
+  assert.equal((await responseJson(demoSession)).user.email, "demo@barman.fi");
+  assert.equal((await responseJson(await request("/venue"))).venue.slug, "barman-ravintola");
+
   const apiNotFound = await request("/not-a-route", { authenticated: false });
   assert.equal(apiNotFound.status, 404);
   assert.deepEqual(await responseJson(apiNotFound), { error: "API endpoint not found." });

@@ -73,6 +73,7 @@ function createRateLimiter(limit, windowMs, errorMessage) {
 }
 
 const authRateLimiter = createRateLimiter(15, 15 * 60 * 1000, "Too many sign-in or registration attempts. Try again later.");
+const demoLoginRateLimiter = createRateLimiter(10, 15 * 60 * 1000, "Too many demo sign-in attempts. Try again later.");
 const publicBookingRateLimiter = createRateLimiter(10, 15 * 60 * 1000, "Too many booking requests. Try again later.");
 
 const allowedOrigins = (process.env.CLIENT_URL || "http://localhost:5173")
@@ -256,6 +257,55 @@ app.get("/api/health/database", async (req, res) => {
 });
 
 // AUTHENTICATION
+
+app.post("/api/demo-login", demoLoginRateLimiter, async (req, res) => {
+  try {
+    const venue = await publicVenueBySlug("barman-ravintola");
+    const email = "demo@barman.fi";
+    const passwordHash = await bcrypt.hash(randomBytes(32).toString("hex"), 12);
+    let user = await prisma.user.upsert({
+      where: { email },
+      create: { name: "BARMAN Demo", email, passwordHash },
+      update: {},
+    });
+
+    await prisma.$transaction(async (transaction) => {
+      const currentVenue = await transaction.venue.findUnique({
+        where: { ownerId: user.id },
+      });
+      if (currentVenue && currentVenue.id !== venue.id) {
+        const replacementOwner = await transaction.user.create({
+          data: {
+            name: "BARMAN Demo Venue Owner",
+            email: `demo-owner-${randomUUID()}@barman.invalid`,
+            passwordHash: await bcrypt.hash(randomBytes(32).toString("hex"), 12),
+          },
+        });
+        await transaction.venue.update({
+          where: { id: currentVenue.id },
+          data: { ownerId: replacementOwner.id },
+        });
+      }
+
+      await transaction.venue.update({
+        where: { id: venue.id },
+        data: { ownerId: user.id },
+      });
+    });
+
+    user = await prisma.user.findUnique({
+      where: { email },
+      include: { venue: true },
+    });
+    await establishSession(req, user, user.venue);
+    res.status(200).json({
+      user: { id: user.id, name: user.name, email: user.email },
+      bar: publicBar(user.venue),
+    });
+  } catch (error) {
+    handleError(res, error);
+  }
+});
 
 app.post(["/api/auth/register", "/api/register"], authRateLimiter, async (req, res) => {
   try {
