@@ -306,38 +306,20 @@ export default function PublicPreview({ slug }) {
                 padding: '5rem 2rem',
                 display: 'flex',
                 flexDirection: 'column',
-                justifyContent: 'space-between',
+                justifyContent: 'center',
                 minHeight: '72vh',
-                gap: '2rem',
               }}
             >
               <div>
-                <div className="eyebrow">{venue.address}</div>
+                <div className="eyebrow">
+                  {venue.address}
+                  {venue.openingHours ? ` · ${venue.openingHours}` : ''}
+                </div>
                 <h1>{venueHeadline}</h1>
                 <p>{venueSubheadline}</p>
                 <button className="button button-primary" type="button" onClick={openBooking}>
                   {language === 'fi' ? 'Varaa pöytä' : 'Reserve a Table'} <ArrowRight size={16} />
                 </button>
-              </div>
-              <div
-                className="hero-art-inner"
-                style={{
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '1rem',
-                }}
-              >
-                <span className="hero-art-kicker">
-                  {language === 'fi' ? 'HELSINKI · RAVINTOLA' : 'HELSINKI · RESTAURANT'}
-                </span>
-                {venue.openingHours && (
-                  <div className="hero-hours-badge">
-                    <span>{language === 'fi' ? 'AUKIOLOAJAT' : 'OPENING HOURS'}</span>
-                    <strong>{venue.openingHours}</strong>
-                  </div>
-                )}
               </div>
             </div>
           </section>
