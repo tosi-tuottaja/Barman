@@ -18,6 +18,45 @@ const defaultSections = [
   { id: 'hours', enabled: true },
 ]
 
+const demoMenuTranslations = {
+  'Old Fashioned': {
+    name: 'Vanhanaikainen',
+    category: 'Cocktailit',
+    description: 'Bourbonia, aromaattisia katkeroita ja appelsiinia.',
+  },
+  'Espresso Martini': {
+    name: 'Espresso Martini',
+    category: 'Cocktailit',
+    description: 'Vodkaa, tuoretta espressoa ja kahvilikööriä.',
+  },
+  'Nordic Gin & Tonic': {
+    name: 'Pohjoinen Gin & Tonic',
+    category: 'Cocktailit',
+    description: 'Suomalaista giniä, tonicia ja sesongin yrttejä.',
+  },
+  'Salmon Toast': {
+    name: 'Lohileipä',
+    category: 'Ruoka',
+    description: 'Savulohta, tilliä ja saaristolaisleipää.',
+  },
+  'House Lemonade': {
+    name: 'Talon limonadi',
+    category: 'Alkoholiton',
+    description: 'Tuoretta sitruunaa, yrttejä ja kivennäisvettä.',
+  },
+}
+
+const demoEventTranslations = {
+  'Friday Jazz Sessions': {
+    title: 'Perjantain jazzillat',
+    description: 'Elävää jazzia ja cocktaileja pitkälle iltaan.',
+  },
+  'Nordic Cocktail Night': {
+    title: 'Pohjoinen cocktail-ilta',
+    description: 'Maistelulajitelma suomalaisista raaka-aineista.',
+  },
+}
+
 function sanitizeCustomCss(value) {
   return value
     .replace(/[<>]/g, '')
@@ -71,6 +110,13 @@ export default function PublicPreview({ slug }) {
   const publicData = loading ? null : loadResult.data
   const loadError = loading ? '' : loadResult.error
   const venue = publicData?.venue
+  const isBarmanDemo = venue?.slug === 'barman-ravintola'
+  const venueHeadline = isBarmanDemo && language === 'en'
+    ? 'The best flavours and atmosphere of the night.'
+    : venue?.headline
+  const venueSubheadline = isBarmanDemo && language === 'en'
+    ? 'Handcrafted cocktails, seasonal dishes and relaxed company in the heart of Helsinki.'
+    : venue?.subheadline
   const menuItems = publicData?.menuItems || []
   const events = publicData?.events || []
   const venueConfig = useMemo(() => readPublicConfig(venue?.sectionsConfig), [venue?.sectionsConfig])
@@ -199,12 +245,17 @@ export default function PublicPreview({ slug }) {
       <header className="public-header">
         <a className="public-logo" href="#public-home">{venue.name}</a>
         <nav>
-          {enabledSections.has('menu') && <a href="#public-menu">{language === 'fi' ? 'LISTA' : 'MENU'}</a>}
+          {venue.externalWebsiteUrl && (
+            <a href={venue.externalWebsiteUrl} target="_blank" rel="noopener noreferrer">
+              {language === 'fi' ? '← Kotisivuille' : '← Main Website'}
+            </a>
+          )}
+          {enabledSections.has('menu') && <a href="#public-menu">{language === 'fi' ? 'LISTALLA' : 'MENU'}</a>}
           {enabledSections.has('events') && events.length > 0 && <a href="#public-events">{language === 'fi' ? 'TAPAHTUMAT' : 'EVENTS'}</a>}
-          {enabledSections.has('hours') && <a href="#public-contact">{language === 'fi' ? 'YHTEYSTIEDOT' : 'CONTACT'}</a>}
+          {enabledSections.has('hours') && <a href="#public-contact">{language === 'fi' ? 'SIJAINTI' : 'LOCATION'}</a>}
         </nav>
         <button className="button button-primary" type="button" onClick={openBooking}>
-          {language === 'fi' ? 'VARAA PÖYTÄ' : 'RESERVE A TABLE'}
+          {language === 'fi' ? 'Varaa pöytä' : 'Reserve a Table'}
         </button>
       </header>
 
@@ -212,32 +263,61 @@ export default function PublicPreview({ slug }) {
         {enabledSections.has('hero') && <section className="public-hero" style={{ order: sectionOrder('hero') }}>
           <div className="public-hero-copy">
             <div className="eyebrow">{venue.address}</div>
-            <h1>{venue.headline}</h1>
-            <p>{venue.subheadline}</p>
+            <h1>{venueHeadline}</h1>
+            <p>{venueSubheadline}</p>
             <button className="button button-primary" type="button" onClick={openBooking}>
-              {language === 'fi' ? 'TUTUSTU JA VARAA' : 'DISCOVER & BOOK'} <ArrowRight size={16} />
+              {language === 'fi' ? 'Varaa pöytä' : 'Reserve a Table'} <ArrowRight size={16} />
             </button>
           </div>
-          <div className="public-hero-art" style={venue.heroImageUrl ? { backgroundImage: `linear-gradient(#0005,#0005),url("${venue.heroImageUrl}")`, backgroundPosition: 'center', backgroundSize: 'cover' } : undefined}>
+          <div
+            className="public-hero-art"
+            role="img"
+            aria-label={language === 'fi' ? 'Ravintolan tunnelmallinen sisustus' : 'Atmospheric restaurant interior'}
+            style={{
+              backgroundImage: `linear-gradient(180deg, #10110e12 25%, #10110edb 100%), url("${venue.heroImageUrl || '/demo-hero.jpg'}")`,
+              backgroundPosition: 'center',
+              backgroundSize: 'cover',
+            }}
+          >
+            <div className="hero-art-overlay" />
             <div className="hero-art-inner">
-              <span>{venue.name.charAt(0)}</span>
-              <div>{venue.openingHours}</div>
+              <span className="hero-art-kicker">{language === 'fi' ? 'HELSINKI · RAVINTOLA' : 'HELSINKI · RESTAURANT'}</span>
+              <div className="hero-hours-badge">
+                <span>{language === 'fi' ? 'AUKIOLOAJAT' : 'OPENING HOURS'}</span>
+                <strong>{venue.openingHours}</strong>
+              </div>
             </div>
           </div>
         </section>}
 
         {enabledSections.has('menu') && <section id="public-menu" className="public-section" style={{ order: sectionOrder('menu') }}>
           <div className="public-section-heading">
-            <div><div className="eyebrow">01 / {language === 'fi' ? 'BAARI' : 'THE BAR'}</div><h2>{language === 'fi' ? 'Listalla.' : 'On the menu.'}</h2></div>
+            <div><div className="eyebrow">01 / {language === 'fi' ? 'RUOKA JA JUOMA' : 'FOOD & DRINK'}</div><h2>{language === 'fi' ? 'Listalla.' : 'On the menu.'}</h2></div>
             <span>{language === 'fi' ? 'JUOMAT' : 'SELECTED DRINKS'}</span>
           </div>
           <div className="public-menu-grid">
-            {menuItems.map((item) => (
-              <article className="public-menu-item" key={item.id}>
-                <div><span>{item.category}</span><h3>{item.name}</h3><p>{item.description}</p></div>
-                <strong>{formatPrice(item.price ?? item.priceCents / 100)}</strong>
-              </article>
-            ))}
+            {menuItems.map((item) => {
+              const englishName = item.name.split(' / ')[0]
+              const translation = isBarmanDemo ? demoMenuTranslations[englishName] : null
+              const displayItem = isBarmanDemo
+                ? {
+                  ...item,
+                  name: language === 'fi' ? translation?.name || englishName : englishName,
+                  category: language === 'fi'
+                    ? translation?.category || item.category
+                    : item.category,
+                  description: language === 'fi'
+                    ? translation?.description || item.description
+                    : item.description,
+                }
+                : item
+              return (
+                <article className="public-menu-item" key={item.id}>
+                  <div><span>{displayItem.category}</span><h3>{displayItem.name}</h3><p>{displayItem.description}</p></div>
+                  <strong>{formatPrice(item.price ?? item.priceCents / 100)}</strong>
+                </article>
+              )
+            })}
             {menuItems.length === 0 && <p>{language === 'fi' ? 'Ruokalista päivittyy pian.' : 'Our menu is being updated.'}</p>}
           </div>
         </section>}
@@ -247,13 +327,20 @@ export default function PublicPreview({ slug }) {
             <div><div className="eyebrow">02 / {language === 'fi' ? 'TULOSSA' : "WHAT'S ON"}</div><h2>{language === 'fi' ? 'Tulevat tapahtumat.' : 'Coming up.'}</h2></div>
             <span>{language === 'fi' ? 'TAPAHTUMAT' : 'UPCOMING EVENTS'}</span>
           </div>
-          {events.map((item) => (
-            <article className="public-event" key={item.id}>
-              <div className="public-event-date">{item.date} / {item.time}</div>
-              <div><h3>{item.title}</h3><p>{item.description}</p></div>
-              <ArrowUpRight size={20} />
-            </article>
-          ))}
+          {events.map((item) => {
+            const englishTitle = item.title.split(' / ')[0]
+            const translation = isBarmanDemo ? demoEventTranslations[englishTitle] : null
+            return (
+              <article className="public-event" key={item.id}>
+                <div className="public-event-date">{item.date} / {item.time}</div>
+                <div>
+                  <h3>{language === 'fi' ? translation?.title || englishTitle : englishTitle}</h3>
+                  <p>{language === 'fi' ? translation?.description || item.description : item.description}</p>
+                </div>
+                <ArrowUpRight size={20} />
+              </article>
+            )
+          })}
         </section>}
 
         <section id="public-contact" className="public-contact" style={{ order: sectionOrder('hours') }}>
@@ -266,7 +353,7 @@ export default function PublicPreview({ slug }) {
             </div>
           )}
           <button className="button button-secondary" type="button" onClick={() => setBookingOpen((open) => !open)}>
-            {language === 'fi' ? 'Varaa pöytä' : 'Book a table'}
+            {language === 'fi' ? 'Varaa pöytä' : 'Reserve a Table'}
           </button>
 
           {bookingOpen && (

@@ -197,11 +197,8 @@ async function venueForSession(req) {
 
   let venue = user.venue;
   if (!venue) {
-    const slug = await prisma.venue.findUnique({ where: { slug: "velvet-room" } })
-      ? `velvet-room-${user.id}`
-      : "velvet-room";
     venue = await prisma.venue.create({
-      data: defaultVenueData(user.id, "Velvet Room", slug),
+      data: defaultVenueData(user.id, "My Venue", `venue-${user.id}`),
     });
   }
 
@@ -423,8 +420,8 @@ app.post("/api/auth/logout", (req, res) => {
 // PUBLIC VENUE WEBSITE
 
 async function publicVenueBySlug(slug) {
-  if (slug === "velvet-room" || slug === "demo") {
-    return await prisma.venue.findUnique({ where: { slug: "velvet-room" } })
+  if (["barman-ravintola", "velvet-room", "demo"].includes(slug)) {
+    return await prisma.venue.findUnique({ where: { slug: "barman-ravintola" } })
       || seedDemoVenue();
   }
 
@@ -443,7 +440,7 @@ function dateOffset(days) {
 async function seedDemoVenue() {
   try {
     return await prisma.$transaction(async (transaction) => {
-      const existing = await transaction.venue.findUnique({ where: { slug: "velvet-room" } });
+      const existing = await transaction.venue.findUnique({ where: { slug: "barman-ravintola" } });
       if (existing) return existing;
 
       const owner = await transaction.user.create({
@@ -455,11 +452,12 @@ async function seedDemoVenue() {
       });
       const venue = await transaction.venue.create({
         data: {
-          ...defaultVenueData(owner.id, "Velvet Room Helsinki"),
-          headline: "Helsinki nights. Your place.",
-          subheadline: "Cocktails, good music and a warm welcome — tervetuloa.",
-          address: "Annankatu 12, Helsinki",
-          openingHours: "Tue–Thu 16–00, Fri–Sat 16–02",
+          ...defaultVenueData(owner.id, "Barman Ravintola", "barman-ravintola"),
+          headline: "Illan parhaat maut ja tunnelma.",
+          subheadline: "Käsintehtyjä cocktaileja, sesongin annoksia ja rentoa yhdessäoloa Helsingin sydämessä.",
+          address: "Esimerkkikatu 12, 00100 Helsinki",
+          heroImageUrl: "/demo-hero.jpg",
+          openingHours: "Ti–To 16–00, Pe–La 16–02",
           accentColor: "#D5A34B",
           bgColor: "#111315",
           plan: "ACTIVE",
@@ -545,7 +543,7 @@ async function seedDemoVenue() {
     });
   } catch (error) {
     if (error.code === "P2002") {
-      const existing = await prisma.venue.findUnique({ where: { slug: "velvet-room" } });
+      const existing = await prisma.venue.findUnique({ where: { slug: "barman-ravintola" } });
       if (existing) return existing;
     }
     throw error;
@@ -553,7 +551,7 @@ async function seedDemoVenue() {
 }
 
 function isVenueOffline(venue) {
-  if (venue.slug === "velvet-room") return false;
+  if (venue.slug === "barman-ravintola") return false;
   if (venue.plan === "UNPAID") return true;
   return ["TRIAL", "PILOT"].includes(venue.plan)
     && venue.trialEndsAt
@@ -591,6 +589,7 @@ app.get("/api/public/:slug", async (req, res) => {
       subheadline: venueRecord.subheadline,
       address: venueRecord.address,
       openingHours: venueRecord.openingHours,
+      externalWebsiteUrl: venueRecord.externalWebsiteUrl,
       heroImageUrl: venueRecord.heroImageUrl,
       accentColor: venueRecord.accentColor,
       bgColor: venueRecord.bgColor,
@@ -800,6 +799,25 @@ app.put("/api/venue", requireAuth, async (req, res) => {
         return res.status(400).json({ error: "Hero image must be an HTTP(S) URL or a compressed JPEG data URL." });
       }
       data.heroImageUrl = req.body.heroImageUrl || null;
+    }
+
+    if (req.body.externalWebsiteUrl !== undefined) {
+      if (
+        req.body.externalWebsiteUrl !== null
+        && (typeof req.body.externalWebsiteUrl !== "string" || req.body.externalWebsiteUrl.length > 2048)
+      ) {
+        return res.status(400).json({ error: "externalWebsiteUrl must be an HTTP(S) URL or empty." });
+      }
+      const externalWebsiteUrl = typeof req.body.externalWebsiteUrl === "string"
+        ? req.body.externalWebsiteUrl.trim()
+        : "";
+      if (externalWebsiteUrl && (
+        !/^https?:\/\//i.test(externalWebsiteUrl)
+        || !validHttpUrl(externalWebsiteUrl)
+      )) {
+        return res.status(400).json({ error: "externalWebsiteUrl must start with http:// or https://." });
+      }
+      data.externalWebsiteUrl = externalWebsiteUrl || null;
     }
 
     if (req.body.sectionsConfig !== undefined) {

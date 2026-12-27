@@ -19,7 +19,7 @@ export default function Landing({ isAuthenticated }) {
           <span>BARMAN<span>.</span></span>
         </Link>
         <nav className="landing-nav">
-          <Link to="/v/velvet-room">{t('landing.demo')}</Link>
+          <Link to="/v/barman-ravintola">{t('landing.demo')}</Link>
           <LanguageToggle />
           {isAuthenticated ? (
             <Link className="landing-nav-link" to="/dashboard">{t('landing.dashboard')}</Link>
@@ -42,7 +42,7 @@ export default function Landing({ isAuthenticated }) {
               {isAuthenticated ? t('landing.dashboard') : t('landing.startCta')}
               <ArrowRight size={17} />
             </Link>
-            <Link className="landing-text-link" to="/v/velvet-room">
+            <Link className="landing-text-link" to="/v/barman-ravintola">
               {t('landing.demo')}
             </Link>
           </div>
@@ -74,7 +74,7 @@ export default function Landing({ isAuthenticated }) {
             <div><strong>T-04</strong><span>{t('landing.metricOccupied')}</span></div>
             <div><strong>●</strong><span>{t('landing.metricBooking')}</span></div>
           </div>
-          <Link className="landing-preview-cta" to="/v/velvet-room">
+          <Link className="landing-preview-cta" to="/v/barman-ravintola">
             {t('landing.previewCta')} <ArrowUpRight size={16} />
           </Link>
         </div>

@@ -105,6 +105,7 @@ test("API supports the authenticated venue-management lifecycle", async () => {
     method: "PUT",
     body: {
       headline: "A new night out",
+      externalWebsiteUrl: "https://first-cafe.example.test",
       heroImageUrl: `data:image/jpeg;base64,${Buffer.from("compressed-jpeg").toString("base64")}`,
       sectionsConfig: {
         sections: [],
@@ -114,9 +115,16 @@ test("API supports the authenticated venue-management lifecycle", async () => {
   });
   const updatedVenue = (await responseJson(venueUpdate)).venue;
   assert.equal(updatedVenue.headline, "A new night out");
+  assert.equal(updatedVenue.externalWebsiteUrl, "https://first-cafe.example.test");
   assert.match(updatedVenue.heroImageUrl, /^data:image\/jpeg;base64,/);
   const savedWebsiteConfig = JSON.parse(updatedVenue.sectionsConfig);
   assert.doesNotMatch(savedWebsiteConfig.customCss, /[<>]|javascript\s*:|@import/i);
+
+  const invalidExternalWebsiteUrl = await request("/venue", {
+    method: "PUT",
+    body: { externalWebsiteUrl: "javascript:alert(1)" },
+  });
+  assert.equal(invalidExternalWebsiteUrl.status, 400);
 
   const invalidInlineImage = await request("/venue", {
     method: "PUT",
@@ -241,7 +249,9 @@ test("API supports the authenticated venue-management lifecycle", async () => {
 
   const publicVenue = await request("/public/first-cafe", { authenticated: false });
   assert.equal(publicVenue.status, 200);
-  const publicData = (await responseJson(publicVenue)).bar;
+  const publicResponseData = await responseJson(publicVenue);
+  assert.equal(publicResponseData.venue.externalWebsiteUrl, "https://first-cafe.example.test");
+  const publicData = publicResponseData.bar;
   assert.deepEqual(publicData.menuItems.map((item) => item.name), ["Owner-only item"]);
   assert.equal(publicData.events[0].title, "Friday Sessions");
   assert.equal(publicData.ownerId, undefined);
@@ -448,8 +458,11 @@ test("API supports the authenticated venue-management lifecycle", async () => {
   const demoPage = await request("/public/velvet-room", { authenticated: false });
   assert.equal(demoPage.status, 200);
   const demoVenue = (await responseJson(demoPage)).venue;
-  assert.equal(demoVenue.name, "Velvet Room Helsinki");
-  const persistedDemo = await prisma.venue.findUnique({ where: { slug: "velvet-room" } });
+  assert.equal(demoVenue.name, "Barman Ravintola");
+  assert.equal(demoVenue.slug, "barman-ravintola");
+  const legacyDemo = await request("/public/velvet-room", { authenticated: false });
+  assert.equal((await responseJson(legacyDemo)).venue.slug, "barman-ravintola");
+  const persistedDemo = await prisma.venue.findUnique({ where: { slug: "barman-ravintola" } });
   assert.equal(persistedDemo.plan, "ACTIVE");
   assert.equal(await prisma.table.count({ where: { venueId: persistedDemo.id } }), 8);
   assert.equal(await prisma.menuItem.count({ where: { venueId: persistedDemo.id } }), 5);

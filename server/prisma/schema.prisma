@@ -20,11 +20,12 @@ model Venue {
   id             Int           @id @default(autoincrement())
   name           String
   slug           String        @unique
-  headline       String        @default("YOUR NIGHT. YOUR PLACE.")
-  subheadline    String        @default("Carefully crafted drinks, good music and a place to lose track of time.")
+  headline       String        @default("Tervetuloa viihtymään.")
+  subheadline    String        @default("Laadukkaita juomia, hyvää ruokaa ja rentoa tunnelmaa — varaa pöytä helposti verkossa.")
   description    String        @default("")
   address        String        @default("Helsinki, Finland")
-  openingHours   String        @default("Tue–Thu 16–00, Fri–Sat 16–02")
+  openingHours   String        @default("Ti–To 16–00, Pe–La 16–02")
+  externalWebsiteUrl String?
   heroImageUrl   String?       @map("logoUrl")
   accentColor    String        @default("#B91C1C")
   bgColor        String        @default("#111111") @map("backgroundColor")

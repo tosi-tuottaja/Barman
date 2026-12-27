@@ -77,10 +77,11 @@ function readWebsiteConfig(value) {
 export default function WebsiteStudio({ venue, onVenueChange, menu, events, navigate }) {
   const { t } = useLanguage()
   const [form, setForm] = useState({
-    headline: venue.headline || '',
-    subheadline: venue.subheadline || '',
+    headline: venue.headline || 'Tervetuloa viihtymään.',
+    subheadline: venue.subheadline || 'Laadukkaita juomia, hyvää ruokaa ja rentoa tunnelmaa — varaa pöytä helposti verkossa.',
     address: venue.address || '',
     openingHours: venue.openingHours || '',
+    externalWebsiteUrl: venue.externalWebsiteUrl || '',
     accentColor: venue.accentColor || '#B91C1C',
     bgColor: venue.bgColor || '#111111',
     heroImageUrl: venue.heroImageUrl || '',
@@ -155,6 +156,7 @@ export default function WebsiteStudio({ venue, onVenueChange, menu, events, navi
         subheadline: form.subheadline.trim(),
         address: form.address.trim(),
         openingHours: form.openingHours.trim(),
+        externalWebsiteUrl: form.externalWebsiteUrl.trim() || null,
         heroImageUrl: form.heroImageUrl.trim() || null,
         sectionsConfig: config,
       })
@@ -201,6 +203,12 @@ export default function WebsiteStudio({ venue, onVenueChange, menu, events, navi
     }
     : undefined
   const publishedEvents = events.filter((event) => event.published)
+  const previewSectionLabels = {
+    hero: t('website.preview.welcome'),
+    menu: t('website.preview.menu'),
+    events: t('website.preview.events'),
+    hours: t('website.preview.location'),
+  }
 
   return (
     <>
@@ -234,6 +242,17 @@ export default function WebsiteStudio({ venue, onVenueChange, menu, events, navi
               <label className="field">
                 <span>{t('settings.openingHours')}</span>
                 <input required maxLength="300" value={form.openingHours} onChange={(event) => changeField('openingHours', event.target.value)} />
+              </label>
+              <label className="field">
+                <span>{t('website.externalWebsiteUrl')}</span>
+                <input
+                  type="url"
+                  maxLength="2048"
+                  value={form.externalWebsiteUrl}
+                  onChange={(event) => changeField('externalWebsiteUrl', event.target.value)}
+                  placeholder="https://ravintolasi.fi"
+                />
+                <small>{t('website.externalWebsiteHelp')}</small>
               </label>
               <div className="field website-image-field">
                 <span>{t('website.heroImageUrl')}</span>
@@ -271,14 +290,14 @@ export default function WebsiteStudio({ venue, onVenueChange, menu, events, navi
               <div className="preview-nav">
                 <strong>{venue.name}</strong>
                 {websiteConfig.sections.filter((section) => section.enabled).map((section) => (
-                  <span key={section.id}>{t(`website.section.${section.id}`)}</span>
+                  <span key={section.id}>{previewSectionLabels[section.id] || t(`website.section.${section.id}`)}</span>
                 ))}
               </div>
               <div className="preview-hero" style={previewHeroStyle}>
                 <div className="eyebrow">{form.address} / {form.openingHours}</div>
                 <h2>{form.headline}</h2>
                 <p>{form.subheadline}</p>
-                <span className="preview-cta">{t('website.reserve')} ↗</span>
+                <span className="preview-cta">{t('website.preview.reserve')} ↗</span>
               </div>
               <div className="preview-live-content">
                 {menu.slice(0, 3).map((item) => (
@@ -289,9 +308,9 @@ export default function WebsiteStudio({ venue, onVenueChange, menu, events, navi
                 ))}
               </div>
               <div className="preview-bottom">
-                <span>{menu.length} {t('nav.menu')}</span>
-                <span>{publishedEvents.length} {t('nav.events')}</span>
-                <span>{venue.name}</span>
+                <span>{menu.length} {t('website.preview.menu')}</span>
+                <span>{publishedEvents.length} {t('website.preview.events')}</span>
+                <span>{t('website.preview.location')}</span>
               </div>
             </div>
           </Panel>
