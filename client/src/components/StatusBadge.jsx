@@ -1,11 +1,18 @@
+import { useLanguage } from '../context/useLanguage'
+
 const statusClasses = {
   CONFIRMED: 'status-confirmed',
   PENDING: 'status-pending',
+  SEATED: 'status-seated',
   CANCELLED: 'status-cancelled',
   COMPLETED: 'status-completed',
+  AVAILABLE: 'status-available',
+  RESERVED: 'status-reserved',
+  OCCUPIED: 'status-occupied',
 }
 
 export default function StatusBadge({ status }) {
+  const { t } = useLanguage()
   const normalized = String(status || 'PENDING').toUpperCase()
 
   return (
@@ -13,7 +20,7 @@ export default function StatusBadge({ status }) {
       className={`status-badge ${statusClasses[normalized] || ''}`}
     >
       <span className="status-dot" />
-      {normalized}
+      {t(`status.${normalized}`)}
     </span>
   )
 }

@@ -1,133 +1,267 @@
-import { ArrowRight, ArrowUpRight } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { ArrowRight, ArrowUpRight, Check, X } from 'lucide-react'
+import { createPublicReservation, getPublicAvailability, getPublicVenue } from '../../api'
+import { useLanguage } from '../../context/useLanguage'
 import { formatPrice } from '../../utils/formatPrice'
+import { getContrastTextColor } from '../../utils/getContrastTextColor'
 
-export default function PublicPreview({ menu, events, accent, background, navigate }) {
+function localDateOffset(days) {
+  const date = new Date()
+  date.setDate(date.getDate() + days)
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+
+const defaultSections = [
+  { id: 'hero', enabled: true },
+  { id: 'menu', enabled: true },
+  { id: 'events', enabled: true },
+  { id: 'hours', enabled: true },
+]
+
+function readPublicConfig(config) {
+  try {
+    const parsed = typeof config === 'string' ? JSON.parse(config) : config
+    const savedSections = Array.isArray(parsed) ? parsed : parsed?.sections
+    const sections = defaultSections.map((section) => ({
+      ...section,
+      enabled: savedSections?.find((item) => item.id === section.id)?.enabled !== false,
+    }))
+    const orderedSections = Array.isArray(savedSections)
+      ? [...savedSections, ...sections.filter((section) => !savedSections.some((item) => item.id === section.id))]
+        .map((item) => sections.find((section) => section.id === item.id))
+        .filter(Boolean)
+      : sections
+    return {
+      sections: orderedSections,
+      customCss: !Array.isArray(parsed) && typeof parsed?.customCss === 'string' ? parsed.customCss : '',
+    }
+  } catch (error) {
+    console.error('Unable to parse public venue configuration.', error)
+    return { sections: defaultSections, customCss: '' }
+  }
+}
+
+export default function PublicPreview({ slug }) {
+  const { language } = useLanguage()
+  const [loadResult, setLoadResult] = useState({ slug: null, data: null, error: '' })
+  const [bookingOpen, setBookingOpen] = useState(false)
+  const [date, setDate] = useState(() => localDateOffset(1))
+  const [partySize, setPartySize] = useState(2)
+  const [slots, setSlots] = useState([])
+  const [time, setTime] = useState('')
+  const [guestName, setGuestName] = useState('')
+  const [guestEmail, setGuestEmail] = useState('')
+  const [guestPhone, setGuestPhone] = useState('')
+  const [notes, setNotes] = useState('')
+  const [bookingError, setBookingError] = useState('')
+  const [bookingSuccess, setBookingSuccess] = useState('')
+  const [bookingLoading, setBookingLoading] = useState(false)
+
+  const requestSlug = slug || 'default'
+  const loading = loadResult.slug !== requestSlug
+  const publicData = loading ? null : loadResult.data
+  const loadError = loading ? '' : loadResult.error
+  const venue = publicData?.venue
+  const menuItems = publicData?.menuItems || []
+  const events = publicData?.events || []
+  const venueConfig = useMemo(() => readPublicConfig(venue?.sectionsConfig), [venue?.sectionsConfig])
+  const enabledSections = new Set(venueConfig.sections.filter((section) => section.enabled).map((section) => section.id))
+  const sectionOrder = (id) => {
+    const index = venueConfig.sections.findIndex((section) => section.id === id)
+    return index === -1 ? venueConfig.sections.length : index
+  }
+  const cssVars = useMemo(() => {
+    const accentColor = venue?.accentColor || '#B91C1C'
+    const bgColor = venue?.bgColor || '#111111'
+    const textColor = getContrastTextColor(bgColor)
+    return {
+      '--venue-bg': bgColor,
+      '--venue-accent': accentColor,
+      '--venue-text': textColor,
+      '--venue-muted': textColor,
+      '--venue-button-text': getContrastTextColor(accentColor),
+      '--preview-accent': accentColor,
+      '--preview-bg': bgColor,
+    }
+  }, [venue?.accentColor, venue?.bgColor])
+
+  useEffect(() => {
+    let active = true
+    getPublicVenue(requestSlug)
+      .then((data) => {
+        if (active) setLoadResult({ slug: requestSlug, data, error: '' })
+      })
+      .catch((error) => {
+        if (active) setLoadResult({ slug: requestSlug, data: null, error: error.message })
+      })
+    return () => {
+      active = false
+    }
+  }, [requestSlug])
+
+  useEffect(() => {
+    if (!bookingOpen || !publicData?.venue?.slug) return undefined
+    let active = true
+    getPublicAvailability(publicData.venue.slug, date, partySize)
+      .then((data) => {
+        if (!active) return
+        setSlots(data.slots)
+        setTime((current) => data.slots.some((slot) => slot.time === current && slot.available)
+          ? current
+          : data.slots.find((slot) => slot.available)?.time || '')
+      })
+      .catch((error) => {
+        if (active) setBookingError(error.message)
+      })
+    return () => {
+      active = false
+    }
+  }, [bookingOpen, date, partySize, publicData?.venue?.slug])
+
+  function openBooking() {
+    setBookingOpen(true)
+    setBookingError('')
+    setBookingSuccess('')
+    document.getElementById('public-contact')?.scrollIntoView({ behavior: 'smooth' })
+  }
+
+  async function submitBooking(event) {
+    event.preventDefault()
+    setBookingLoading(true)
+    setBookingError('')
+    setBookingSuccess('')
+    try {
+      const result = await createPublicReservation(venue.slug, {
+        guestName: guestName.trim(),
+        guestEmail: guestEmail.trim() || undefined,
+        guestPhone: guestPhone.trim() || undefined,
+        partySize: Number(partySize),
+        date,
+        time,
+        notes: notes.trim() || undefined,
+      })
+      setBookingSuccess(`${result.venueName}: reservation received for ${date} at ${time}.`)
+      setGuestName('')
+      setGuestEmail('')
+      setGuestPhone('')
+      setNotes('')
+    } catch (error) {
+      setBookingError(error.message)
+    } finally {
+      setBookingLoading(false)
+    }
+  }
+
+  if (loading) return <main className="public-loading" role="status">Loading venue…</main>
+  if (loadError || !venue) {
+    return <main className="public-loading" role="alert">{loadError || 'Venue could not be loaded.'}</main>
+  }
+
   return (
-    <div
-      className="public-site"
-      style={{
-        '--preview-accent': accent,
-        '--preview-bg': background,
-      }}
-    >
+    <div className="public-site live-public-site" style={cssVars}>
+      {venueConfig.customCss && <style data-venue-custom-css>{venueConfig.customCss}</style>}
       <header className="public-header">
-        <a className="public-logo" href="/preview">
-          VELVET<span>ROOM</span>
-        </a>
-
+        <a className="public-logo" href="#public-home">{venue.name}</a>
         <nav>
-          <a href="#public-menu">MENU</a>
-          <a href="#public-events">EVENTS</a>
-          <a href="#public-contact">CONTACT</a>
+          {enabledSections.has('menu') && <a href="#public-menu">{language === 'fi' ? 'LISTA' : 'MENU'}</a>}
+          {enabledSections.has('events') && events.length > 0 && <a href="#public-events">{language === 'fi' ? 'TAPAHTUMAT' : 'EVENTS'}</a>}
+          {enabledSections.has('hours') && <a href="#public-contact">{language === 'fi' ? 'YHTEYSTIEDOT' : 'CONTACT'}</a>}
         </nav>
-
-        <button
-          className="button button-primary"
-          onClick={() => document.getElementById('public-contact')?.scrollIntoView()}
-        >
-          RESERVE A TABLE
+        <button className="button button-primary" type="button" onClick={openBooking}>
+          {language === 'fi' ? 'VARAA PÖYTÄ' : 'RESERVE A TABLE'}
         </button>
       </header>
 
-      <main>
-        <section className="public-hero">
+      <main id="public-home" className="public-sections-layout">
+        {enabledSections.has('hero') && <section className="public-hero" style={{ order: sectionOrder('hero') }}>
           <div className="public-hero-copy">
-            <div className="eyebrow">HELSINKI / EST. 2024</div>
-            <h1>YOUR NIGHT.<br />YOUR PLACE.</h1>
-            <p>
-              Carefully crafted drinks, good music and a place to
-              lose track of time.
-            </p>
-
-            <button
-              className="button button-primary"
-              onClick={() => document.getElementById('public-contact')?.scrollIntoView()}
-            >
-              DISCOVER VELVET ROOM <ArrowRight size={16} />
+            <div className="eyebrow">{venue.address}</div>
+            <h1>{venue.headline}</h1>
+            <p>{venue.subheadline}</p>
+            <button className="button button-primary" type="button" onClick={openBooking}>
+              {language === 'fi' ? 'TUTUSTU JA VARAA' : 'DISCOVER & BOOK'} <ArrowRight size={16} />
             </button>
           </div>
-
-          <div className="public-hero-art">
+          <div className="public-hero-art" style={venue.heroImageUrl ? { backgroundImage: `linear-gradient(#0005,#0005),url("${venue.heroImageUrl}")`, backgroundPosition: 'center', backgroundSize: 'cover' } : undefined}>
             <div className="hero-art-inner">
-              <span>V</span>
-              <div>AFTER HOURS<br />H E L S I N K I</div>
+              <span>{venue.name.charAt(0)}</span>
+              <div>{venue.openingHours}</div>
             </div>
           </div>
+        </section>}
 
-          <div className="public-side-label">INDEPENDENT NIGHTLIFE / 001</div>
-        </section>
-
-        <section id="public-menu" className="public-section">
+        {enabledSections.has('menu') && <section id="public-menu" className="public-section" style={{ order: sectionOrder('menu') }}>
           <div className="public-section-heading">
-            <div>
-              <div className="eyebrow">01 / THE BAR</div>
-              <h2>On the menu.</h2>
-            </div>
-            <span>SELECTED DRINKS</span>
+            <div><div className="eyebrow">01 / {language === 'fi' ? 'BAARI' : 'THE BAR'}</div><h2>{language === 'fi' ? 'Listalla.' : 'On the menu.'}</h2></div>
+            <span>{language === 'fi' ? 'JUOMAT' : 'SELECTED DRINKS'}</span>
           </div>
-
           <div className="public-menu-grid">
-            {menu
-              .filter((item) => item.available)
-              .map((item) => (
-                <article className="public-menu-item" key={item.id}>
-                  <div>
-                    <span>{item.category}</span>
-                    <h3>{item.name}</h3>
-                    <p>{item.description}</p>
-                  </div>
-                  <strong>{formatPrice(item.price)}</strong>
-                </article>
-              ))}
-          </div>
-        </section>
-
-        <section id="public-events" className="public-section public-events">
-          <div className="public-section-heading">
-            <div>
-              <div className="eyebrow">02 / WHAT'S ON</div>
-              <h2>Coming up.</h2>
-            </div>
-            <span>THE LATEST</span>
-          </div>
-
-          {events.filter((event) => event.published).length === 0 ? (
-            <p>No upcoming events have been published.</p>
-          ) : (
-            events.filter((event) => event.published).map((event) => (
-              <article className="public-event" key={event.id}>
-                <div className="public-event-date">
-                  {event.date} / {event.time}
-                </div>
-
-                <h3>{event.title}</h3>
-                <p>{event.description}</p>
-                <ArrowUpRight size={20} />
+            {menuItems.map((item) => (
+              <article className="public-menu-item" key={item.id}>
+                <div><span>{item.category}</span><h3>{item.name}</h3><p>{item.description}</p></div>
+                <strong>{formatPrice(item.price ?? item.priceCents / 100)}</strong>
               </article>
-            ))
+            ))}
+            {menuItems.length === 0 && <p>{language === 'fi' ? 'Ruokalista päivittyy pian.' : 'Our menu is being updated.'}</p>}
+          </div>
+        </section>}
+
+        {enabledSections.has('events') && events.length > 0 && <section id="public-events" className="public-section public-events" style={{ order: sectionOrder('events') }}>
+          <div className="public-section-heading">
+            <div><div className="eyebrow">02 / {language === 'fi' ? 'TULOSSA' : "WHAT'S ON"}</div><h2>{language === 'fi' ? 'Tulevat tapahtumat.' : 'Coming up.'}</h2></div>
+            <span>{language === 'fi' ? 'TAPAHTUMAT' : 'UPCOMING EVENTS'}</span>
+          </div>
+          {events.map((item) => (
+            <article className="public-event" key={item.id}>
+              <div className="public-event-date">{item.date} / {item.time}</div>
+              <div><h3>{item.title}</h3><p>{item.description}</p></div>
+              <ArrowUpRight size={20} />
+            </article>
+          ))}
+        </section>}
+
+        <section id="public-contact" className="public-contact" style={{ order: sectionOrder('hours') }}>
+          {enabledSections.has('hours') && (
+            <div className="public-contact-details">
+              <div className="eyebrow">04 / {language === 'fi' ? 'AUKIOLOAJAT JA SIJAINTI' : 'HOURS & LOCATION'}</div>
+              <h2>{language === 'fi' ? 'Nähdään pian.' : 'See you soon.'}</h2>
+              <p>{venue.address}</p>
+              <p>{venue.openingHours}</p>
+            </div>
+          )}
+          <button className="button button-secondary" type="button" onClick={() => setBookingOpen((open) => !open)}>
+            {language === 'fi' ? 'Varaa pöytä' : 'Book a table'}
+          </button>
+
+          {bookingOpen && (
+            <form className="public-booking-form" onSubmit={submitBooking}>
+              <h3>{language === 'fi' ? 'Varaa pöytä' : 'Make a reservation'}</h3>
+              <div className="public-booking-grid">
+                <label className="field"><span>{language === 'fi' ? 'Nimi' : 'Name'}</span><input required value={guestName} onChange={(event) => setGuestName(event.target.value)} /></label>
+                <label className="field"><span>{language === 'fi' ? 'Seurue' : 'Party size'}</span><input required type="number" min="1" max="20" value={partySize} onChange={(event) => setPartySize(Number(event.target.value))} /></label>
+                <label className="field"><span>{language === 'fi' ? 'Sähköposti (valinnainen)' : 'Email (optional)'}</span><input type="email" value={guestEmail} onChange={(event) => setGuestEmail(event.target.value)} /></label>
+                <label className="field"><span>{t('form.phoneRequired')}</span><input required type="tel" value={guestPhone} onChange={(event) => setGuestPhone(event.target.value)} /></label>
+                <p className="public-contact-help">{t('form.contactHelp')}</p>
+                <label className="field"><span>{language === 'fi' ? 'Päivä' : 'Date'}</span><input required type="date" min={localDateOffset(0)} value={date} onChange={(event) => setDate(event.target.value)} /></label>
+                <label className="field"><span>{language === 'fi' ? 'Aika' : 'Time'}</span>
+                  <select required value={time} onChange={(event) => setTime(event.target.value)}>
+                    <option value="">{language === 'fi' ? 'Valitse aika' : 'Choose a time'}</option>
+                    {slots.map((slot) => <option key={slot.time} value={slot.time} disabled={!slot.available}>{slot.time}{slot.available ? '' : ` · ${language === 'fi' ? 'Täynnä' : 'Unavailable'}`}</option>)}
+                  </select>
+                </label>
+                <label className="field public-booking-notes"><span>{language === 'fi' ? 'Lisätiedot' : 'Notes'}</span><textarea rows="2" value={notes} onChange={(event) => setNotes(event.target.value)} /></label>
+              </div>
+              {bookingError && <p className="form-error" role="alert">{bookingError}</p>}
+              {bookingSuccess && <p className="booking-success" role="status"><Check size={16} />{bookingSuccess}</p>}
+              <button className="button button-primary" type="submit" disabled={bookingLoading || !time}>
+                {bookingLoading ? (language === 'fi' ? 'Lähetetään…' : 'Sending…') : (language === 'fi' ? 'Lähetä varaus' : 'Request booking')}
+              </button>
+              <button className="public-booking-close" type="button" onClick={() => setBookingOpen(false)} aria-label={language === 'fi' ? 'Sulje varauslomake' : 'Close booking form'}><X size={15} /></button>
+            </form>
           )}
         </section>
-
-        <section id="public-contact" className="public-contact">
-          <div className="eyebrow">03 / FIND US</div>
-          <h2>See you tonight.</h2>
-          <p>Helsinki, Finland</p>
-          <p className="muted-note">
-            Public reservations will be enabled when the backend is connected.
-          </p>
-          <button
-            className="button button-secondary"
-            onClick={() => navigate('/dashboard')}
-          >
-            BACK TO BARMAN DEMO
-          </button>
-        </section>
       </main>
-
-      <footer className="public-footer">
-        VELVET ROOM <span>///</span> POWERED BY BARMAN
-      </footer>
+      <footer className="public-footer">{venue.name} <span>///</span> POWERED BY BARMAN</footer>
     </div>
   )
 }
-

@@ -1,205 +1,153 @@
 import { useState } from 'react'
-import { Plus, Wine, Trash2 } from 'lucide-react'
+import { Pencil, Plus, Trash2, Wine, X } from 'lucide-react'
+import { createMenuItem, deleteMenuItem, updateMenuItem } from '../../api'
 import Panel from '../../components/Panel'
 import SectionTitle from '../../components/SectionTitle'
+import { useLanguage } from '../../context/useLanguage'
 import { formatPrice } from '../../utils/formatPrice'
 
-export default function MenuPage({ menu, setMenu }) {
-  const [showForm, setShowForm] = useState(false)
-  const [name, setName] = useState('')
-  const [category, setCategory] = useState('Cocktails')
-  const [description, setDescription] = useState('')
-  const [price, setPrice] = useState('')
+const emptyForm = { name: '', category: 'Cocktails', description: '', price: '' }
 
-  function addItem(event) {
+export default function MenuPage({ menu, onRefresh }) {
+  const { t } = useLanguage()
+  const [formOpen, setFormOpen] = useState(false)
+  const [editingId, setEditingId] = useState(null)
+  const [form, setForm] = useState(emptyForm)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  function openCreate() {
+    setEditingId(null)
+    setForm(emptyForm)
+    setError('')
+    setFormOpen(true)
+  }
+
+  function openEdit(item) {
+    setEditingId(item.id)
+    setForm({
+      name: item.name,
+      category: item.category,
+      description: item.description || '',
+      price: String(item.price ?? item.priceCents / 100),
+    })
+    setError('')
+    setFormOpen(true)
+  }
+
+  function changeField(field, value) {
+    setForm((current) => ({ ...current, [field]: value }))
+  }
+
+  async function saveItem(event) {
     event.preventDefault()
-
-    const parsedPrice = Number(price)
-
-    if (!name.trim() || !Number.isFinite(parsedPrice) || parsedPrice < 0) {
-      return
+    setBusy(true)
+    setError('')
+    const data = {
+      name: form.name.trim(),
+      category: form.category,
+      description: form.description.trim(),
+      price: Number(form.price),
     }
-
-    setMenu((current) => [
-      ...current,
-      {
-        id: Date.now(),
-        name: name.trim(),
-        category,
-        description: description.trim(),
-        price: Math.round(parsedPrice * 100),
-        available: true,
-      },
-    ])
-
-    setName('')
-    setDescription('')
-    setPrice('')
-    setCategory('Cocktails')
-    setShowForm(false)
+    try {
+      if (editingId) await updateMenuItem(editingId, data)
+      else await createMenuItem(data)
+      await onRefresh()
+      setFormOpen(false)
+      setForm(emptyForm)
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setBusy(false)
+    }
   }
 
-  function toggleAvailability(id) {
-    setMenu((current) =>
-      current.map((item) =>
-        item.id === id
-          ? { ...item, available: !item.available }
-          : item,
-      ),
-    )
+  async function toggleAvailability(item) {
+    setBusy(true)
+    setError('')
+    try {
+      await updateMenuItem(item.id, { available: !item.available })
+      await onRefresh()
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setBusy(false)
+    }
   }
 
-  function removeItem(id) {
-    setMenu((current) => current.filter((item) => item.id !== id))
+  async function removeItem(item) {
+    setBusy(true)
+    setError('')
+    try {
+      await deleteMenuItem(item.id)
+      await onRefresh()
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (
     <>
       <SectionTitle
         eyebrow="OPERATIONS / CATALOGUE"
-        title="Menu management"
-        description="Manage your venue's menu and pricing."
-        action={
-          <button
-            className="button button-primary"
-            onClick={() => setShowForm((value) => !value)}
-          >
-            <Plus size={16} />
-            Add item
-          </button>
-        }
+        title={t('menu.title')}
+        description={t('menu.description')}
+        action={<button className="button button-primary" type="button" onClick={openCreate}><Plus size={16} />{t('menu.add')}</button>}
       />
 
-      {showForm && (
-        <Panel title="New menu item" label="CATALOGUE / CREATE">
-          <form className="form-grid" onSubmit={addItem}>
-            <label className="field">
-              <span>ITEM NAME</span>
-              <input
-                required
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                placeholder="e.g. House lemonade"
-              />
-            </label>
-
-            <label className="field">
-              <span>CATEGORY</span>
-              <select
-                value={category}
-                onChange={(event) => setCategory(event.target.value)}
-              >
-                <option>Cocktails</option>
-                <option>Beer</option>
-                <option>Wine</option>
-                <option>Non-alcoholic</option>
-                <option>Food</option>
-              </select>
-            </label>
-
-            <label className="field">
-              <span>PRICE (€)</span>
-              <input
-                required
-                type="number"
-                min="0"
-                step="0.01"
-                value={price}
-                onChange={(event) => setPrice(event.target.value)}
-                placeholder="12.50"
-              />
-            </label>
-
-            <label className="field field-wide">
-              <span>DESCRIPTION</span>
-              <input
-                value={description}
-                onChange={(event) => setDescription(event.target.value)}
-                placeholder="Describe the item"
-              />
-            </label>
-
-            <div className="form-actions field-wide">
-              <button
-                type="button"
-                className="button button-secondary"
-                onClick={() => setShowForm(false)}
-              >
-                Cancel
-              </button>
-
-              <button type="submit" className="button button-primary">
-                <Plus size={15} /> Create item
-              </button>
+      {formOpen && (
+        <div className="modal-backdrop" role="presentation" onMouseDown={(event) => {
+          if (event.target === event.currentTarget && !busy) setFormOpen(false)
+        }}>
+          <section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="menu-form-title">
+            <div className="modal-heading">
+              <div><span className="eyebrow">{t('menu.title')}</span><h2 id="menu-form-title">{editingId ? t('common.edit') : t('menu.add')}</h2></div>
+              <button className="icon-button" type="button" onClick={() => setFormOpen(false)} aria-label={t('common.cancel')}><X size={18} /></button>
             </div>
-          </form>
-        </Panel>
+            <form className="form-grid modal-form" onSubmit={saveItem}>
+              <label className="field"><span>{t('menu.itemName')}</span><input required maxLength="100" value={form.name} onChange={(event) => changeField('name', event.target.value)} /></label>
+              <label className="field"><span>{t('menu.category')}</span>
+                <select value={form.category} onChange={(event) => changeField('category', event.target.value)}>
+                  <option>Cocktails</option><option>Beer</option><option>Wine</option><option>Non-alcoholic</option><option>Food</option>
+                </select>
+              </label>
+              <label className="field"><span>{t('menu.price')}</span><input required type="number" min="0" step="0.01" value={form.price} onChange={(event) => changeField('price', event.target.value)} /></label>
+              <label className="field field-wide"><span>{t('menu.descriptionField')}</span><textarea rows="2" maxLength="1000" value={form.description} onChange={(event) => changeField('description', event.target.value)} /></label>
+              {error && <div className="form-error field-wide" role="alert">{error}</div>}
+              <div className="form-actions field-wide">
+                <button className="button button-secondary" type="button" disabled={busy} onClick={() => setFormOpen(false)}>{t('common.cancel')}</button>
+                <button className="button button-primary" type="submit" disabled={busy}>{busy ? t('common.saving') : editingId ? t('common.save') : t('menu.add')}</button>
+              </div>
+            </form>
+          </section>
+        </div>
       )}
 
-      <Panel title="Menu catalogue" label={`${menu.length} CONFIGURED ITEMS`}>
+      <Panel title={t('menu.title')} label={`${menu.length} ITEMS`}>
+        {error && !formOpen && <div className="inline-error" role="alert">{error}</div>}
         <div className="table-scroll">
           <table className="data-table">
-            <thead>
-              <tr>
-                <th>ITEM</th>
-                <th>CATEGORY</th>
-                <th>PRICE</th>
-                <th>AVAILABILITY</th>
-                <th>ACTIONS</th>
-              </tr>
-            </thead>
-
+            <thead><tr><th>{t('menu.itemName')}</th><th>{t('menu.category')}</th><th>{t('menu.price')}</th><th>{t('menu.availability')}</th><th>{t('common.actions')}</th></tr></thead>
             <tbody>
               {menu.map((item) => (
                 <tr key={item.id}>
-                  <td>
-                    <div className="menu-item-cell">
-                      <span className="menu-item-icon">
-                        <Wine size={18} />
-                      </span>
-
-                      <div>
-                        <strong>{item.name}</strong>
-                        <span>{item.description || 'No description'}</span>
-                      </div>
-                    </div>
-                  </td>
-
+                  <td><div className="menu-item-cell"><span className="menu-item-icon"><Wine size={18} /></span><div><strong>{item.name}</strong><span>{item.description || '—'}</span></div></div></td>
                   <td>{item.category}</td>
-                  <td className="price-cell">{formatPrice(item.price)}</td>
-
+                  <td className="price-cell">{formatPrice(item.price ?? item.priceCents / 100)}</td>
                   <td>
-                    <button
-                      className={`availability-toggle ${
-                        item.available ? 'is-available' : ''
-                      }`}
-                      onClick={() => toggleAvailability(item.id)}
-                    >
-                      <span />
-                      {item.available ? 'AVAILABLE' : 'UNAVAILABLE'}
+                    <button className={`availability-toggle ${item.available ? 'is-available' : ''}`} type="button" disabled={busy} onClick={() => toggleAvailability(item)}>
+                      <span />{item.available ? t('menu.available') : t('menu.unavailable')}
                     </button>
                   </td>
-
-                  <td>
-                    <button
-                      className="small-action cancel-action"
-                      onClick={() => removeItem(item.id)}
-                      aria-label={`Delete ${item.name}`}
-                      title="Delete item"
-                    >
-                      <Trash2 size={15} />
-                    </button>
-                  </td>
+                  <td><div className="row-actions">
+                    <button className="small-action" type="button" disabled={busy} onClick={() => openEdit(item)} aria-label={`${t('common.edit')}: ${item.name}`}><Pencil size={14} /></button>
+                    <button className="small-action cancel-action" type="button" disabled={busy} onClick={() => removeItem(item)} aria-label={`${t('common.delete')}: ${item.name}`}><Trash2 size={14} /></button>
+                  </div></td>
                 </tr>
               ))}
-
-              {menu.length === 0 && (
-                <tr>
-                  <td colSpan="5">
-                    <div className="empty-state">Your menu is empty.</div>
-                  </td>
-                </tr>
-              )}
+              {menu.length === 0 && <tr><td colSpan="5"><div className="empty-state">{t('menu.empty')}</div></td></tr>}
             </tbody>
           </table>
         </div>
@@ -207,4 +155,3 @@ export default function MenuPage({ menu, setMenu }) {
     </>
   )
 }
-

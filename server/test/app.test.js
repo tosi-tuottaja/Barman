@@ -110,9 +110,20 @@ test("API supports the authenticated venue-management lifecycle", async () => {
   assert.equal((await responseJson(venueSettings)).venue.slug, "first-cafe");
   const venueUpdate = await request("/venue", {
     method: "PUT",
-    body: { headline: "A new night out" },
+    body: {
+      headline: "A new night out",
+      heroImageUrl: `data:image/jpeg;base64,${Buffer.from("compressed-jpeg").toString("base64")}`,
+    },
   });
-  assert.equal((await responseJson(venueUpdate)).venue.headline, "A new night out");
+  const updatedVenue = (await responseJson(venueUpdate)).venue;
+  assert.equal(updatedVenue.headline, "A new night out");
+  assert.match(updatedVenue.heroImageUrl, /^data:image\/jpeg;base64,/);
+
+  const invalidInlineImage = await request("/venue", {
+    method: "PUT",
+    body: { heroImageUrl: "data:text/html;base64,PHNjcmlwdD4=" },
+  });
+  assert.equal(invalidInlineImage.status, 400);
 
   const liveTableCreation = await request("/tables", {
     method: "POST",
@@ -147,11 +158,35 @@ test("API supports the authenticated venue-management lifecycle", async () => {
   const liveBookingData = await responseJson(liveBookingResponse);
   assert.equal(liveBookingData.venueName, "First Café");
   const liveBooking = liveBookingData.reservation;
+  assert.equal(liveBooking.status, "CONFIRMED");
   assert.equal((await responseJson(await request("/public/default", { authenticated: false }))).venue.slug, "first-cafe");
   const bookedAvailability = await request(`/public/first-cafe/availability?date=${publicDate}&partySize=2`, {
     authenticated: false,
   });
   assert.equal((await responseJson(bookedAvailability)).slots[2].available, false);
+
+  const largeGroupTableResponse = await request("/tables", {
+    method: "POST",
+    body: { name: "L-01", capacity: 8, zone: "Main Floor" },
+  });
+  assert.equal(largeGroupTableResponse.status, 201);
+  const largeGroupTable = (await responseJson(largeGroupTableResponse)).table;
+  const largeGroupBookingResponse = await request("/public/first-cafe/reservations", {
+    method: "POST",
+    authenticated: false,
+    body: {
+      guestName: "Large Group Guest",
+      guestPhone: "+358401234568",
+      partySize: 7,
+      date: publicDate,
+      time: "20:00",
+    },
+  });
+  assert.equal(largeGroupBookingResponse.status, 201);
+  const largeGroupBooking = (await responseJson(largeGroupBookingResponse)).reservation;
+  assert.equal(largeGroupBooking.status, "PENDING");
+  assert.equal((await request(`/reservations/${largeGroupBooking.id}`, { method: "DELETE" })).status, 200);
+  assert.equal((await request(`/tables/${largeGroupTable.id}`, { method: "DELETE" })).status, 200);
   assert.equal((await request(`/reservations/${liveBooking.id}`, { method: "DELETE" })).status, 200);
 
   const liveEventCreation = await request("/events", {

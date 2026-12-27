@@ -1,16 +1,16 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   BrowserRouter,
   Navigate,
-  Routes,
   Route,
+  Routes,
   useLocation,
   useNavigate,
+  useParams,
 } from 'react-router-dom'
 import TopBar from './components/TopBar'
 import Sidebar from './components/Sidebar'
-import { api } from './api'
-import { initialReservations, initialMenu, initialEvents } from './data/initialData'
+import { api, getEvents, getMenu, getReservations, getTables, getVenue } from './api'
 import Login from './pages/Login'
 import Register from './pages/Register'
 import Dashboard from './pages/management/Dashboard'
@@ -21,122 +21,198 @@ import WebsiteStudio from './pages/management/WebsiteStudio'
 import FloorPlan from './pages/management/FloorPlan'
 import SettingsPage from './pages/management/Settings'
 import PublicPreview from './pages/public/Home'
+import { LanguageProvider } from './context/LanguageContext'
+import { useLanguage } from './context/useLanguage'
 
-const THEME_STORAGE_KEY = 'barman-theme'
+const THEME_STORAGE_KEY = 'barman-panel-theme'
+const MODULES_STORAGE_KEY = 'barman-modules'
+const themes = ['slate-amber', 'light-nordic', 'midnight-emerald']
+const defaultModules = {
+  events: true,
+  floorPlan: true,
+  walkIn: true,
+  bookingDuration: 120,
+}
 
 function getSavedTheme() {
   try {
-    return window.localStorage.getItem(THEME_STORAGE_KEY) === 'dark' ? 'dark' : 'light'
+    const savedTheme = window.localStorage.getItem(THEME_STORAGE_KEY)
+    return themes.includes(savedTheme) ? savedTheme : 'slate-amber'
   } catch (error) {
-    console.error('Unable to read the saved theme preference.', error)
-    return 'light'
+    console.error('Unable to read the saved panel theme.', error)
+    return 'slate-amber'
+  }
+}
+
+function getSavedModules() {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(MODULES_STORAGE_KEY) || '{}')
+    return {
+      events: typeof saved.events === 'boolean' ? saved.events : defaultModules.events,
+      floorPlan: typeof saved.floorPlan === 'boolean' ? saved.floorPlan : defaultModules.floorPlan,
+      walkIn: typeof saved.walkIn === 'boolean' ? saved.walkIn : defaultModules.walkIn,
+      bookingDuration: [90, 120, 150].includes(saved.bookingDuration)
+        ? saved.bookingDuration
+        : defaultModules.bookingDuration,
+    }
+  } catch (error) {
+    console.error('Unable to read saved module preferences.', error)
+    return defaultModules
   }
 }
 
 function AppShell() {
   const location = useLocation()
   const navigate = useNavigate()
+  const { t } = useLanguage()
 
   const [theme, setTheme] = useState(getSavedTheme)
-  const [reservations, setReservations] = useState(initialReservations)
-  const [menu, setMenu] = useState(initialMenu)
-  const [events, setEvents] = useState(initialEvents)
-  const [accent, setAccent] = useState('#a52a32')
-  const [background, setBackground] = useState('#101112')
+  const [modules, setModules] = useState(getSavedModules)
+  const [reservations, setReservations] = useState([])
+  const [tables, setTables] = useState([])
+  const [menu, setMenu] = useState([])
+  const [events, setEvents] = useState([])
+  const [venue, setVenue] = useState(null)
   const [user, setUser] = useState(null)
-  const [bar, setBar] = useState(null)
   const [authStatus, setAuthStatus] = useState('loading')
   const [authError, setAuthError] = useState('')
+  const [workspaceLoading, setWorkspaceLoading] = useState(false)
+  const [workspaceError, setWorkspaceError] = useState('')
   const [logoutError, setLogoutError] = useState('')
   const [logoutPending, setLogoutPending] = useState(false)
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme
-
+    document.documentElement.dataset.panelTheme = theme
     try {
       window.localStorage.setItem(THEME_STORAGE_KEY, theme)
     } catch (error) {
-      console.error('Unable to save the theme preference.', error)
+      console.error('Unable to save the panel theme.', error)
     }
   }, [theme])
 
-  const path = location.pathname
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(MODULES_STORAGE_KEY, JSON.stringify(modules))
+    } catch (error) {
+      console.error('Unable to save module preferences.', error)
+    }
+  }, [modules])
 
-  const applySession = useCallback((session) => {
+  function applySession(session) {
     setUser(session.user)
-    setBar(session.bar)
     setAuthStatus('authenticated')
     setAuthError('')
-  }, [])
+    setWorkspaceError('')
+  }
 
-  const handleSessionError = useCallback((error) => {
-    setUser(null)
-    setBar(null)
-
-    if (error.status === 401) {
-      setAuthStatus('unauthenticated')
-      return
-    }
-
-    setAuthError(error.message)
-    setAuthStatus('error')
-  }, [])
-
-  const checkSession = useCallback(async () => {
-    setAuthStatus('loading')
-    setAuthError('')
-
+  async function retryWorkspace() {
     try {
-      applySession(await api.get('/auth/me'))
+      await loadWorkspace()
     } catch (error) {
-      handleSessionError(error)
+      console.error('Unable to reload venue data.', error)
     }
-  }, [applySession, handleSessionError])
+  }
+
+  async function loadWorkspace() {
+    setWorkspaceLoading(true)
+    setWorkspaceError('')
+    try {
+      const [venueData, reservationData, tableData, menuData, eventData] = await Promise.all([
+        getVenue(),
+        getReservations(),
+        getTables(),
+        getMenu(),
+        getEvents(),
+      ])
+      setVenue(venueData.venue)
+      setReservations(reservationData.reservations)
+      setTables(tableData.tables)
+      setMenu(menuData.menuItems)
+      setEvents(eventData.events)
+    } catch (error) {
+      setWorkspaceError(error.message)
+      throw error
+    } finally {
+      setWorkspaceLoading(false)
+    }
+  }
 
   useEffect(() => {
     let active = true
-
     api.get('/auth/me')
       .then((session) => {
-        if (active) applySession(session)
+        if (!active) return
+        setUser(session.user)
+        setAuthStatus('authenticated')
+        setAuthError('')
       })
       .catch((error) => {
-        if (active) handleSessionError(error)
+        if (!active) return
+        setUser(null)
+        setVenue(null)
+        setReservations([])
+        setTables([])
+        setMenu([])
+        setEvents([])
+        if (error.status === 401) {
+          setAuthStatus('unauthenticated')
+          return
+        }
+        setAuthError(error.message)
+        setAuthStatus('error')
       })
-
     return () => {
       active = false
     }
-  }, [applySession, handleSessionError])
+  }, [])
+
+  useEffect(() => {
+    if (authStatus !== 'authenticated' || !user?.id) return undefined
+    let active = true
+    Promise.all([getVenue(), getReservations(), getTables(), getMenu(), getEvents()])
+      .then(([venueData, reservationData, tableData, menuData, eventData]) => {
+        if (!active) return
+        setVenue(venueData.venue)
+        setReservations(reservationData.reservations)
+        setTables(tableData.tables)
+        setMenu(menuData.menuItems)
+        setEvents(eventData.events)
+      })
+      .catch((error) => {
+        if (active) setWorkspaceError(error.message)
+      })
+      .finally(() => {
+        if (active) setWorkspaceLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [authStatus, user?.id])
 
   async function signIn(credentials) {
     const session = await api.post('/auth/login', credentials)
-    setUser(session.user)
-    setBar(session.bar)
-    setAuthStatus('authenticated')
-    setAuthError('')
+    applySession(session)
     navigate(location.state?.from?.pathname || '/dashboard', { replace: true })
   }
 
   async function signUp(details) {
     const session = await api.post('/auth/register', details)
-    setUser(session.user)
-    setBar(session.bar)
-    setAuthStatus('authenticated')
-    setAuthError('')
+    applySession(session)
     navigate('/dashboard', { replace: true })
   }
 
   async function signOut() {
     if (logoutPending) return
-
     setLogoutPending(true)
     setLogoutError('')
-
     try {
       await api.post('/auth/logout', {})
       setUser(null)
-      setBar(null)
+      setVenue(null)
+      setReservations([])
+      setTables([])
+      setMenu([])
+      setEvents([])
       setAuthStatus('unauthenticated')
       navigate('/login', { replace: true })
     } catch (error) {
@@ -146,159 +222,121 @@ function AppShell() {
     }
   }
 
+  function cycleTheme() {
+    setTheme((currentTheme) => themes[(themes.indexOf(currentTheme) + 1) % themes.length])
+  }
+
+  const path = location.pathname
   if (authStatus === 'loading') {
-    return (
-      <main className="auth-screen">
-        <p className="auth-loading" role="status">Checking your session...</p>
-      </main>
-    )
+    return <main className="auth-screen"><p className="auth-loading" role="status">{t('common.loading')}</p></main>
   }
 
   if (!user) {
     if (path === '/register') {
-      return (
-        <Register
-          onSubmit={signUp}
-          serverError={authStatus === 'error' ? authError : ''}
-          onRetry={checkSession}
-        />
-      )
+      return <Register onSubmit={signUp} serverError={authStatus === 'error' ? authError : ''} onRetry={() => window.location.reload()} />
     }
-
-    if (path !== '/login') {
-      return <Navigate to="/login" replace state={{ from: location }} />
-    }
-
-    return (
-      <Login
-        onSubmit={signIn}
-        serverError={authStatus === 'error' ? authError : ''}
-        onRetry={checkSession}
-      />
-    )
+    if (path !== '/login') return <Navigate to="/login" replace state={{ from: location }} />
+    return <Login onSubmit={signIn} serverError={authStatus === 'error' ? authError : ''} onRetry={() => window.location.reload()} />
   }
 
-  if (path === '/login' || path === '/register') {
-    return <Navigate to="/dashboard" replace />
-  }
-
+  if (path === '/login' || path === '/register') return <Navigate to="/dashboard" replace />
   if (path === '/preview') {
-    return (
-      <PublicPreview
-        menu={menu}
-        events={events}
-        accent={accent}
-        background={background}
-        navigate={navigate}
-      />
-    )
+    return <PublicPreview slug={venue?.slug} />
   }
+
+  const currentPath = path === '/' ? '/dashboard' : path
+  const pendingCount = reservations.filter((reservation) => reservation.status === 'PENDING').length
 
   return (
     <div className="app-shell">
       <TopBar
         user={user}
         theme={theme}
-        onToggleTheme={() => setTheme((currentTheme) => currentTheme === 'light' ? 'dark' : 'light')}
+        onToggleTheme={cycleTheme}
         onLogout={signOut}
         logoutPending={logoutPending}
         logoutError={logoutError}
       />
-
       <div className="app-body">
-        <Sidebar currentPath={path} navigate={navigate} barName={bar?.name} />
-
+        <Sidebar
+          currentPath={currentPath}
+          navigate={navigate}
+          barName={venue?.name}
+          pendingCount={pendingCount}
+          modules={modules}
+        />
         <main className="workspace">
           <div className="workspace-topline">
-            <span>WORKSPACE / {path.slice(1).replaceAll('-', ' ').toUpperCase() || 'DASHBOARD'}</span>
-            <span>THU 29 OCT 2026 <i /> LOCAL DEMO</span>
+            <span>{t('nav.overview')} / {currentPath.slice(1).replaceAll('-', ' ').toUpperCase() || 'DASHBOARD'}</span>
+            <span>{venue?.address || '—'} <i /> {workspaceLoading ? t('common.loading') : t('nav.workspaceActive')}</span>
           </div>
-
           <div className="page-content">
-            <Routes>
-              <Route
-                path="/"
-                element={
-                  <Dashboard
-                    reservations={reservations}
-                    menu={menu}
-                    events={events}
-                    userName={user.name}
-                    navigate={navigate}
-                  />
-                }
-              />
-
-              <Route
-                path="/dashboard"
-                element={
-                  <Dashboard
-                    reservations={reservations}
-                    menu={menu}
-                    events={events}
-                    userName={user.name}
-                    navigate={navigate}
-                  />
-                }
-              />
-
-              <Route
-                path="/reservations"
-                element={
-                  <ReservationsPage
-                    reservations={reservations}
-                    setReservations={setReservations}
-                  />
-                }
-              />
-
-              <Route
-                path="/menu"
-                element={<MenuPage menu={menu} setMenu={setMenu} />}
-              />
-
-              <Route
-                path="/events"
-                element={<EventsPage events={events} setEvents={setEvents} />}
-              />
-
-              <Route
-                path="/website"
-                element={
-                  <WebsiteStudio
-                    accent={accent}
-                    setAccent={setAccent}
-                    background={background}
-                    setBackground={setBackground}
-                    navigate={navigate}
-                  />
-                }
-              />
-
-              <Route path="/floor-plan" element={<FloorPlan />} />
-              <Route path="/settings" element={<SettingsPage />} />
-
-              <Route
-                path="*"
-                element={
-                  <section className="not-found">
-                    <div className="eyebrow">ERROR / 404</div>
-                    <h1>PAGE NOT FOUND</h1>
-                    <button
-                      className="button button-primary"
-                      onClick={() => navigate('/dashboard')}
-                    >
-                      Return to dashboard
+            {!venue ? (
+              workspaceError ? (
+                <div className="workspace-error" role="alert">
+                  <span>{workspaceError}</span>
+                  <button className="button button-secondary" type="button" onClick={retryWorkspace}>
+                    {t('common.retry')}
+                  </button>
+                </div>
+              ) : (
+                <div className="workspace-loading" role="status">{t('common.loading')}</div>
+              )
+            ) : (
+              <>
+                {workspaceError && (
+                  <div className="workspace-error" role="alert">
+                    <span>{workspaceError}</span>
+                    <button className="button button-secondary" type="button" onClick={retryWorkspace}>
+                      {t('common.retry')}
                     </button>
-                  </section>
-                }
-              />
-            </Routes>
+                  </div>
+                )}
+              <Routes>
+                <Route
+                  path="/"
+                  element={<Dashboard venue={venue} reservations={reservations} tables={tables} onRefresh={loadWorkspace} modules={modules} navigate={navigate} />}
+                />
+                <Route
+                  path="/dashboard"
+                  element={<Dashboard venue={venue} reservations={reservations} tables={tables} onRefresh={loadWorkspace} modules={modules} navigate={navigate} />}
+                />
+                <Route
+                  path="/reservations"
+                  element={<ReservationsPage reservations={reservations} tables={tables} onRefresh={loadWorkspace} />}
+                />
+                <Route
+                  path="/menu"
+                  element={<MenuPage menu={menu} onRefresh={loadWorkspace} />}
+                />
+                <Route
+                  path="/events"
+                  element={modules.events
+                    ? <EventsPage events={events} onRefresh={loadWorkspace} />
+                    : <Navigate to="/dashboard" replace />}
+                />
+                <Route
+                  path="/website"
+                  element={<WebsiteStudio venue={venue} onVenueChange={setVenue} menu={menu} events={events} navigate={navigate} />}
+                />
+                <Route
+                  path="/floor-plan"
+                  element={modules.floorPlan
+                    ? <FloorPlan tables={tables} onRefresh={loadWorkspace} modules={modules} />
+                    : <Navigate to="/dashboard" replace />}
+                />
+                <Route
+                  path="/settings"
+                  element={<SettingsPage venue={venue} onVenueChange={setVenue} theme={theme} onThemeChange={setTheme} modules={modules} onModulesChange={setModules} onRefresh={loadWorkspace} />}
+                />
+                <Route path="*" element={<section className="not-found"><div className="eyebrow">404</div><h1>PAGE NOT FOUND</h1><button className="button button-primary" onClick={() => navigate('/dashboard')}>{t('common.retry')}</button></section>} />
+              </Routes>
+              </>
+            )}
           </div>
-
           <footer className="workspace-footer">
-            <span>BARMAN VENUE MANAGEMENT SYSTEM</span>
-            <span>INTERFACE BUILD 0.1.0</span>
+            <span>BARMAN VENUE MANAGEMENT</span>
+            <span>DATABASE CONNECTED</span>
           </footer>
         </main>
       </div>
@@ -306,10 +344,20 @@ function AppShell() {
   )
 }
 
+function PublicVenueRoute() {
+  const { slug } = useParams()
+  return <PublicPreview slug={slug} />
+}
+
 export default function App() {
   return (
-    <BrowserRouter>
-      <AppShell />
-    </BrowserRouter>
+    <LanguageProvider>
+      <BrowserRouter>
+        <Routes>
+          <Route path="/v/:slug" element={<PublicVenueRoute />} />
+          <Route path="*" element={<AppShell />} />
+        </Routes>
+      </BrowserRouter>
+    </LanguageProvider>
   )
 }

@@ -544,6 +544,7 @@ app.post("/api/public/:slug/reservations", async (req, res) => {
         partySize,
         date,
         time,
+        status: partySize <= 6 ? "CONFIRMED" : "PENDING",
         reservationAt: startsAt,
         notes: cleanNotes || null,
       },
@@ -601,8 +602,11 @@ app.put("/api/venue", requireAuth, async (req, res) => {
     }
 
     if (req.body.heroImageUrl !== undefined) {
-      if (!validHttpUrl(req.body.heroImageUrl)) {
-        return res.status(400).json({ error: "Hero image URL must use HTTP or HTTPS." });
+      const inlineJpeg = typeof req.body.heroImageUrl === "string"
+        && req.body.heroImageUrl.length <= 850000
+        && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(req.body.heroImageUrl);
+      if (!validHttpUrl(req.body.heroImageUrl) && !inlineJpeg) {
+        return res.status(400).json({ error: "Hero image must be an HTTP(S) URL or a compressed JPEG data URL." });
       }
       data.heroImageUrl = req.body.heroImageUrl || null;
     }

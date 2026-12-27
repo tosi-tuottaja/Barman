@@ -1,7 +1,10 @@
-import { Bell, CircleUserRound, LogOut, Moon, Sun } from 'lucide-react'
+import { Bell, CircleUserRound, LogOut, Palette } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import { useLanguage } from '../context/useLanguage'
 
 export default function TopBar({ user, theme, onToggleTheme, onLogout, logoutPending, logoutError }) {
+  const { language, setLanguage, t } = useLanguage()
+
   return (
     <header className="topbar">
       <div className="topbar-brand-group">
@@ -14,22 +17,33 @@ export default function TopBar({ user, theme, onToggleTheme, onLogout, logoutPen
           className="theme-toggle icon-button"
           type="button"
           onClick={onToggleTheme}
-          aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}
-          aria-pressed={theme === 'dark'}
-          title={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}
+          aria-label={`Cycle panel theme (current: ${theme})`}
+          title={`Panel theme: ${theme}`}
         >
-          {theme === 'light' ? <Moon size={17} /> : <Sun size={17} />}
+          <Palette size={17} />
         </button>
       </div>
 
       <div className="topbar-center">
         <span className="online-indicator" />
-        VENUE MANAGEMENT SYSTEM
+        {t('top.management')}
         <span className="version">BUILD 0.1.0</span>
       </div>
 
       <div className="topbar-right">
-        <button className="icon-button" aria-label="Notifications">
+        <button
+          className="language-toggle"
+          type="button"
+          onClick={() => setLanguage(language === 'en' ? 'fi' : 'en')}
+          aria-label={language === 'en' ? 'Vaihda suomeksi' : 'Switch to English'}
+          title={language === 'en' ? 'Vaihda suomeksi' : 'Switch to English'}
+        >
+          <span className={language === 'en' ? 'selected' : ''}>EN</span>
+          <i />
+          <span className={language === 'fi' ? 'selected' : ''}>FI</span>
+        </button>
+
+        <button className="icon-button" type="button" aria-label="Notifications">
           <Bell size={17} />
         </button>
 
@@ -45,7 +59,7 @@ export default function TopBar({ user, theme, onToggleTheme, onLogout, logoutPen
           disabled={logoutPending}
         >
           <LogOut size={15} />
-          <span>{logoutPending ? 'SIGNING OUT' : 'SIGN OUT'}</span>
+          <span>{logoutPending ? t('top.signingOut') : t('top.signOut')}</span>
         </button>
 
         {logoutError && <span className="logout-error" role="alert">{logoutError}</span>}
