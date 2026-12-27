@@ -449,25 +449,10 @@ test("API supports the authenticated venue-management lifecycle", async () => {
   }
   assert.equal(bookingLimitReached, true);
 
-  const demoDate = new Date(Date.now() + 4 * 86400000).toISOString().slice(0, 10);
-  const demoAvailability = await request(`/public/demo/availability?date=${demoDate}&partySize=2`, {
-    authenticated: false,
-  });
-  assert.equal(demoAvailability.status, 200);
-  assert.equal((await responseJson(demoAvailability)).slots[0].available, true);
-  const demoPage = await request("/public/velvet-room", { authenticated: false });
+  const demoPage = await request("/public/barman-ravintola", { authenticated: false });
   assert.equal(demoPage.status, 200);
-  const demoVenue = (await responseJson(demoPage)).venue;
-  assert.equal(demoVenue.name, "Barman Ravintola");
-  assert.equal(demoVenue.slug, "barman-ravintola");
-  const legacyDemo = await request("/public/velvet-room", { authenticated: false });
-  assert.equal((await responseJson(legacyDemo)).venue.slug, "barman-ravintola");
-  const persistedDemo = await prisma.venue.findUnique({ where: { slug: "barman-ravintola" } });
-  assert.equal(persistedDemo.plan, "ACTIVE");
-  assert.equal(await prisma.table.count({ where: { venueId: persistedDemo.id } }), 8);
-  assert.equal(await prisma.menuItem.count({ where: { venueId: persistedDemo.id } }), 5);
-  assert.equal(await prisma.event.count({ where: { venueId: persistedDemo.id } }), 2);
-  assert.equal(await prisma.reservation.count({ where: { venueId: persistedDemo.id } }), 3);
+  assert.notEqual((await responseJson(demoPage)).venue.slug, "barman-ravintola");
+  assert.equal(await prisma.venue.findUnique({ where: { slug: "barman-ravintola" } }), null);
 
   const crossVenueUpdate = await request(`/menu/${ownershipMenuItem.id}`, {
     method: "PATCH",
@@ -507,13 +492,9 @@ test("API supports the authenticated venue-management lifecycle", async () => {
     body: {},
     authenticated: false,
   });
-  assert.equal(demoLogin.status, 200);
-  assert.equal(demoLogin.headers.get("ratelimit-limit"), "10");
-  assert.equal((await responseJson(demoLogin)).user.email, "demo@barman.fi");
-  const demoSession = await request("/auth/me");
-  assert.equal(demoSession.status, 200);
-  assert.equal((await responseJson(demoSession)).user.email, "demo@barman.fi");
-  assert.equal((await responseJson(await request("/venue"))).venue.slug, "barman-ravintola");
+  assert.equal(demoLogin.status, 404);
+  assert.deepEqual(await responseJson(demoLogin), { error: "API endpoint not found." });
+  assert.equal(await prisma.user.findUnique({ where: { email: "demo@barman.fi" } }), null);
 
   const apiNotFound = await request("/not-a-route", { authenticated: false });
   assert.equal(apiNotFound.status, 404);

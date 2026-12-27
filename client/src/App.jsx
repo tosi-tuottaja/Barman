@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   BrowserRouter,
   Navigate,
@@ -10,7 +10,16 @@ import {
 } from 'react-router-dom'
 import TopBar from './components/TopBar'
 import Sidebar from './components/Sidebar'
-import { api, getEvents, getMenu, getReservations, getTables, getVenue } from './api'
+import {
+  api,
+  exitDemoMode,
+  getEvents,
+  getMenu,
+  getReservations,
+  getTables,
+  getVenue,
+  isDemoMode,
+} from './api'
 import Login from './pages/Login'
 import Register from './pages/Register'
 import Landing from './pages/Landing'
@@ -28,6 +37,7 @@ import { useLanguage } from './context/useLanguage'
 const THEME_STORAGE_KEY = 'barman-panel-theme'
 const MODULES_STORAGE_KEY = 'barman-modules'
 const themes = ['slate-amber', 'light-nordic', 'midnight-emerald']
+const demoUser = { id: 'demo', name: 'Demo Ravintoloitsija', email: 'demo@barman.fi' }
 const defaultModules = {
   events: true,
   floorPlan: true,
@@ -65,7 +75,8 @@ function getSavedModules() {
 function AppShell() {
   const location = useLocation()
   const navigate = useNavigate()
-  const { t } = useLanguage()
+  const initialPath = useRef(location.pathname).current
+  const { t, language } = useLanguage()
 
   const [theme, setTheme] = useState(getSavedTheme)
   const [modules, setModules] = useState(getSavedModules)
@@ -74,8 +85,8 @@ function AppShell() {
   const [menu, setMenu] = useState([])
   const [events, setEvents] = useState([])
   const [venue, setVenue] = useState(null)
-  const [user, setUser] = useState(null)
-  const [authStatus, setAuthStatus] = useState('loading')
+  const [user, setUser] = useState(() => isDemoMode() ? demoUser : null)
+  const [authStatus, setAuthStatus] = useState(() => isDemoMode() ? 'authenticated' : 'loading')
   const [authError, setAuthError] = useState('')
   const [workspaceLoading, setWorkspaceLoading] = useState(false)
   const [workspaceError, setWorkspaceError] = useState('')
@@ -147,15 +158,30 @@ function AppShell() {
 
   useEffect(() => {
     let active = true
+    if (initialPath === '/demo' || isDemoMode()) {
+      return () => {
+        active = false
+      }
+    }
     api.get('/auth/me')
       .then((session) => {
         if (!active) return
+        if (isDemoMode()) {
+          setUser(demoUser)
+          setAuthStatus('authenticated')
+          return
+        }
         setUser(session.user)
         setAuthStatus('authenticated')
         setAuthError('')
       })
       .catch((error) => {
         if (!active) return
+        if (isDemoMode()) {
+          setUser(demoUser)
+          setAuthStatus('authenticated')
+          return
+        }
         setUser(null)
         setVenue(null)
         setReservations([])
@@ -172,7 +198,7 @@ function AppShell() {
     return () => {
       active = false
     }
-  }, [])
+  }, [initialPath])
 
   useEffect(() => {
     if (authStatus !== 'authenticated' || !user?.id) return undefined
@@ -211,6 +237,18 @@ function AppShell() {
 
   async function signOut() {
     if (logoutPending) return
+    if (isDemoMode()) {
+      exitDemoMode()
+      setUser(null)
+      setVenue(null)
+      setReservations([])
+      setTables([])
+      setMenu([])
+      setEvents([])
+      setAuthStatus('unauthenticated')
+      navigate('/', { replace: true })
+      return
+    }
     setLogoutPending(true)
     setLogoutError('')
     try {
@@ -234,31 +272,29 @@ function AppShell() {
     setTheme((currentTheme) => themes[(themes.indexOf(currentTheme) + 1) % themes.length])
   }
 
+  function startDemoSession() {
+    setUser(demoUser)
+    setAuthStatus('authenticated')
+    setAuthError('')
+    setWorkspaceError('')
+  }
+
   const path = location.pathname
   if (path === '/') {
     return (
       <Landing
         isAuthenticated={Boolean(user)}
-        onDemoLogin={(session) => {
-          applySession(session)
-          navigate('/dashboard', { replace: true })
-        }}
+        onDemoStart={startDemoSession}
       />
     )
   }
 
   if (path === '/demo') {
-    if (authStatus === 'loading') {
-      return <main className="auth-screen"><p className="auth-loading" role="status">{t('common.loading')}</p></main>
-    }
     return (
       <Landing
         isAuthenticated={Boolean(user)}
         autoStartDemo
-        onDemoLogin={(session) => {
-          applySession(session)
-          navigate('/dashboard', { replace: true })
-        }}
+        onDemoStart={startDemoSession}
       />
     )
   }
@@ -324,7 +360,7 @@ function AppShell() {
               )}
             </span>
           </div>
-          {user?.email?.toLowerCase() === 'demo@barman.fi' && (
+          {isDemoMode() && (
             <div
               role="status"
               style={{
@@ -336,7 +372,9 @@ function AppShell() {
                 letterSpacing: '0.04em',
               }}
             >
-              {t('landing.demoMode')}
+              {language === 'fi'
+                ? 'Demotila — muutokset näkyvät vain tässä selaimessa'
+                : 'Demo Mode — changes stay in your browser'}
             </div>
           )}
           <div className="page-content">

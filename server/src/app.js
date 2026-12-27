@@ -3,7 +3,6 @@ const express = require("express");
 const cors = require("cors");
 const session = require("express-session");
 const bcrypt = require("bcryptjs");
-const { randomBytes, randomUUID } = require("node:crypto");
 const path = require("node:path");
 require("dotenv").config();
 
@@ -73,7 +72,6 @@ function createRateLimiter(limit, windowMs, errorMessage) {
 }
 
 const authRateLimiter = createRateLimiter(15, 15 * 60 * 1000, "Too many sign-in or registration attempts. Try again later.");
-const demoLoginRateLimiter = createRateLimiter(10, 15 * 60 * 1000, "Too many demo sign-in attempts. Try again later.");
 const publicBookingRateLimiter = createRateLimiter(10, 15 * 60 * 1000, "Too many booking requests. Try again later.");
 
 const allowedOrigins = (process.env.CLIENT_URL || "http://localhost:5173")
@@ -258,55 +256,6 @@ app.get("/api/health/database", async (req, res) => {
 
 // AUTHENTICATION
 
-app.post("/api/demo-login", demoLoginRateLimiter, async (req, res) => {
-  try {
-    const venue = await publicVenueBySlug("barman-ravintola");
-    const email = "demo@barman.fi";
-    const passwordHash = await bcrypt.hash(randomBytes(32).toString("hex"), 12);
-    let user = await prisma.user.upsert({
-      where: { email },
-      create: { name: "BARMAN Demo", email, passwordHash },
-      update: {},
-    });
-
-    await prisma.$transaction(async (transaction) => {
-      const currentVenue = await transaction.venue.findUnique({
-        where: { ownerId: user.id },
-      });
-      if (currentVenue && currentVenue.id !== venue.id) {
-        const replacementOwner = await transaction.user.create({
-          data: {
-            name: "BARMAN Demo Venue Owner",
-            email: `demo-owner-${randomUUID()}@barman.invalid`,
-            passwordHash: await bcrypt.hash(randomBytes(32).toString("hex"), 12),
-          },
-        });
-        await transaction.venue.update({
-          where: { id: currentVenue.id },
-          data: { ownerId: replacementOwner.id },
-        });
-      }
-
-      await transaction.venue.update({
-        where: { id: venue.id },
-        data: { ownerId: user.id },
-      });
-    });
-
-    user = await prisma.user.findUnique({
-      where: { email },
-      include: { venue: true },
-    });
-    await establishSession(req, user, user.venue);
-    res.status(200).json({
-      user: { id: user.id, name: user.name, email: user.email },
-      bar: publicBar(user.venue),
-    });
-  } catch (error) {
-    handleError(res, error);
-  }
-});
-
 app.post(["/api/auth/register", "/api/register"], authRateLimiter, async (req, res) => {
   try {
     const { name, email, password, barName, promoCode } = req.body;
@@ -470,11 +419,6 @@ app.post("/api/auth/logout", (req, res) => {
 // PUBLIC VENUE WEBSITE
 
 async function publicVenueBySlug(slug) {
-  if (["barman-ravintola", "velvet-room", "demo"].includes(slug)) {
-    return await prisma.venue.findUnique({ where: { slug: "barman-ravintola" } })
-      || seedDemoVenue();
-  }
-
   const venue = slug === "default"
     ? null
     : await prisma.venue.findUnique({ where: { slug } });
@@ -487,121 +431,7 @@ function dateOffset(days) {
   return date.toISOString().slice(0, 10);
 }
 
-async function seedDemoVenue() {
-  try {
-    return await prisma.$transaction(async (transaction) => {
-      const existing = await transaction.venue.findUnique({ where: { slug: "barman-ravintola" } });
-      if (existing) return existing;
-
-      const owner = await transaction.user.create({
-        data: {
-          name: "BARMAN Demo",
-          email: `demo-${randomUUID()}@barman.invalid`,
-          passwordHash: await bcrypt.hash(randomBytes(32).toString("hex"), 12),
-        },
-      });
-      const venue = await transaction.venue.create({
-        data: {
-          ...defaultVenueData(owner.id, "Barman Ravintola", "barman-ravintola"),
-          headline: "Illan parhaat maut ja tunnelma.",
-          subheadline: "Käsintehtyjä cocktaileja, sesongin annoksia ja rentoa yhdessäoloa Helsingin sydämessä.",
-          address: "Esimerkkikatu 12, 00100 Helsinki",
-          heroImageUrl: "/demo-hero.jpg",
-          openingHours: "Ti–To 16–00, Pe–La 16–02",
-          accentColor: "#D5A34B",
-          bgColor: "#111315",
-          plan: "ACTIVE",
-          trialEndsAt: null,
-        },
-      });
-
-      const tableDefinitions = [
-        ["T-01", 2, "Main Floor"],
-        ["T-02", 4, "Main Floor"],
-        ["T-03", 4, "Main Floor"],
-        ["T-04", 6, "Main Floor"],
-        ["T-05", 2, "Bar"],
-        ["T-06", 4, "Bar"],
-        ["T-07", 4, "Terrace"],
-        ["T-08", 6, "Terrace"],
-      ];
-      const tables = [];
-      for (const [name, capacity, zone] of tableDefinitions) {
-        tables.push(await transaction.table.create({
-          data: { venueId: venue.id, name, capacity, zone },
-        }));
-      }
-
-      const menuDefinitions = [
-        ["Old Fashioned / Vanhanaikainen", "Cocktails", "Bourbon, bitters and orange.", 13.5],
-        ["Espresso Martini", "Cocktails", "Vodka, fresh espresso and coffee liqueur.", 11],
-        ["Nordic Gin & Tonic / Pohjoinen G&T", "Cocktails", "Finnish gin, tonic and seasonal botanicals.", 12],
-        ["Salmon Toast / Lohileipä", "Food", "Smoked salmon, dill and rye bread.", 12.5],
-        ["House Lemonade / Talon limonadi", "Non-alcoholic", "Fresh lemon, herbs and sparkling water.", 6.5],
-      ];
-      for (const [name, category, description, price] of menuDefinitions) {
-        await transaction.menuItem.create({
-          data: {
-            venueId: venue.id,
-            name,
-            category,
-            description,
-            price,
-            priceCents: Math.round(price * 100),
-          },
-        });
-      }
-
-      const eventDefinitions = [
-        ["Friday Jazz Sessions / Perjantain jazz", 5, "20:00", "Live jazz and late-night cocktails."],
-        ["Nordic Cocktail Night / Pohjoinen cocktail-ilta", 12, "19:00", "A tasting flight inspired by Finnish ingredients."],
-      ];
-      for (const [title, daysAhead, time, description] of eventDefinitions) {
-        const date = dateOffset(daysAhead);
-        await transaction.event.create({
-          data: {
-            venueId: venue.id,
-            title,
-            description,
-            date,
-            time,
-            startsAt: new Date(`${date}T${time}:00.000Z`),
-            published: true,
-          },
-        });
-      }
-
-      const bookingDate = dateOffset(1);
-      for (const [index, time] of ["18:00", "19:00", "20:00"].entries()) {
-        await transaction.reservation.create({
-          data: {
-            venueId: venue.id,
-            tableId: tables[index].id,
-            guestName: ["Aino Virtanen", "Mikael Laine", "Sofia Korhonen"][index],
-            guestEmail: `guest${index + 1}@example.test`,
-            partySize: [2, 4, 3][index],
-            date: bookingDate,
-            time,
-            status: "CONFIRMED",
-            reservationAt: new Date(`${bookingDate}T${time}:00.000Z`),
-            notes: index === 1 ? "Window seat" : null,
-          },
-        });
-      }
-
-      return venue;
-    });
-  } catch (error) {
-    if (error.code === "P2002") {
-      const existing = await prisma.venue.findUnique({ where: { slug: "barman-ravintola" } });
-      if (existing) return existing;
-    }
-    throw error;
-  }
-}
-
 function isVenueOffline(venue) {
-  if (venue.slug === "barman-ravintola") return false;
   if (venue.plan === "UNPAID") return true;
   return ["TRIAL", "PILOT"].includes(venue.plan)
     && venue.trialEndsAt
