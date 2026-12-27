@@ -1,4 +1,4 @@
-import { Armchair, ArrowRight, CalendarCheck2, Globe2 } from 'lucide-react'
+import { Armchair, ArrowRight, ArrowUpRight, CalendarCheck2, Globe2 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import LanguageToggle from '../components/LanguageToggle'
 import { useLanguage } from '../context/useLanguage'
@@ -61,7 +61,7 @@ export default function Landing({ isAuthenticated }) {
             <span className="landing-table landing-table-seated">T-01</span>
             <span className="landing-table">T-02</span>
             <span className="landing-table landing-table-booked">T-03</span>
-            <span className="landing-table">T-04</span>
+            <span className="landing-table landing-table-seated">T-04</span>
             <span className="landing-table landing-table-seated">T-05</span>
             <span className="landing-table">T-06</span>
           </div>
@@ -69,6 +69,14 @@ export default function Landing({ isAuthenticated }) {
             <span>{t('landing.productFooter')}</span>
             <strong>{t('landing.productFooterBody')}</strong>
           </div>
+          <div className="landing-product-metrics">
+            <div><strong>48</strong><span>{t('landing.metricCovers')}</span></div>
+            <div><strong>T-04</strong><span>{t('landing.metricOccupied')}</span></div>
+            <div><strong>●</strong><span>{t('landing.metricBooking')}</span></div>
+          </div>
+          <Link className="landing-preview-cta" to="/v/velvet-room">
+            {t('landing.previewCta')} <ArrowUpRight size={16} />
+          </Link>
         </div>
       </section>
 

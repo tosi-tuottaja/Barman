@@ -51,7 +51,7 @@ function readPublicConfig(config) {
 }
 
 export default function PublicPreview({ slug }) {
-  const { language } = useLanguage()
+  const { language, t } = useLanguage()
   const [loadResult, setLoadResult] = useState({ slug: null, data: null, error: '' })
   const [bookingOpen, setBookingOpen] = useState(false)
   const [date, setDate] = useState(() => localDateOffset(1))
@@ -101,7 +101,15 @@ export default function PublicPreview({ slug }) {
         if (active) setLoadResult({ slug: requestSlug, data, error: '' })
       })
       .catch((error) => {
-        if (active) setLoadResult({ slug: requestSlug, data: null, error: error.message })
+        if (active) {
+          setLoadResult({
+            slug: requestSlug,
+            data: null,
+            error: error.status === 402 && error.message === 'VENUE_OFFLINE'
+              ? 'VENUE_OFFLINE'
+              : error.message,
+          })
+        }
       })
     return () => {
       active = false
@@ -120,12 +128,17 @@ export default function PublicPreview({ slug }) {
           : data.slots.find((slot) => slot.available)?.time || '')
       })
       .catch((error) => {
-        if (active) setBookingError(error.message)
+        if (!active) return
+        if (error.status === 402 && error.message === 'VENUE_OFFLINE') {
+          setLoadResult({ slug: requestSlug, data: null, error: 'VENUE_OFFLINE' })
+        } else {
+          setBookingError(error.message)
+        }
       })
     return () => {
       active = false
     }
-  }, [bookingOpen, date, partySize, publicData?.venue?.slug])
+  }, [bookingOpen, date, partySize, publicData?.venue?.slug, requestSlug])
 
   function openBooking() {
     setBookingOpen(true)
@@ -155,13 +168,27 @@ export default function PublicPreview({ slug }) {
       setGuestPhone('')
       setNotes('')
     } catch (error) {
-      setBookingError(error.message)
+      if (error.status === 402 && error.message === 'VENUE_OFFLINE') {
+        setLoadResult({ slug: requestSlug, data: null, error: 'VENUE_OFFLINE' })
+      } else {
+        setBookingError(error.message)
+      }
     } finally {
       setBookingLoading(false)
     }
   }
 
   if (loading) return <main className="public-loading" role="status">Loading venue…</main>
+  if (loadError === 'VENUE_OFFLINE') {
+    return (
+      <main className="public-offline-screen" role="status">
+        <div className="eyebrow">BARMAN</div>
+        <h1>{language === 'fi'
+          ? 'Tämä varaus- ja verkkosivu on tilapäisesti pois käytöstä'
+          : 'This venue page is currently offline'}</h1>
+      </main>
+    )
+  }
   if (loadError || !venue) {
     return <main className="public-loading" role="alert">{loadError || 'Venue could not be loaded.'}</main>
   }

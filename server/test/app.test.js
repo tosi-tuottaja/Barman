@@ -352,12 +352,20 @@ test("API supports the authenticated venue-management lifecycle", async () => {
   assert.equal(secondRegistration.status, 201);
 
   const secondOwnerVenue = (await responseJson(await request("/venue"))).venue;
-  const secondTrialDays = (new Date(secondOwnerVenue.trialEndsAt).getTime() - Date.now()) / 86400000;
-  assert.equal(secondOwnerVenue.plan, "TRIAL");
-  assert.ok(secondTrialDays > 13 && secondTrialDays <= 14);
+  assert.equal(secondOwnerVenue.plan, "UNPAID");
+  assert.equal(secondOwnerVenue.trialEndsAt, null);
 
   const secondOwnerMenu = await request("/menu");
   assert.deepEqual((await responseJson(secondOwnerMenu)).menuItems, []);
+
+  const offlineVenue = await request("/public/second-bar", { authenticated: false });
+  assert.equal(offlineVenue.status, 402);
+  assert.deepEqual(await responseJson(offlineVenue), { error: "VENUE_OFFLINE" });
+  const offlineAvailability = await request(
+    `/public/second-bar/availability?date=${new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10)}&partySize=2`,
+    { authenticated: false },
+  );
+  assert.equal(offlineAvailability.status, 402);
 
   const unavailableBooking = await request("/public/second-bar/reservations", {
     method: "POST",
@@ -370,10 +378,44 @@ test("API supports the authenticated venue-management lifecycle", async () => {
       time: "18:00",
     },
   });
-  assert.equal(unavailableBooking.status, 409);
-  assert.deepEqual(await responseJson(unavailableBooking), {
-    error: "No tables available for that time slot.",
+  assert.equal(unavailableBooking.status, 402);
+  assert.deepEqual(await responseJson(unavailableBooking), { error: "VENUE_OFFLINE" });
+
+  await prisma.venue.update({
+    where: { id: secondOwnerVenue.id },
+    data: { plan: "PILOT", trialEndsAt: new Date(Date.now() - 1000) },
   });
+  const expiredPilotVenue = await request("/public/second-bar", { authenticated: false });
+  assert.equal(expiredPilotVenue.status, 402);
+  const expiredPilotBooking = await request("/public/second-bar/reservations", {
+    method: "POST",
+    authenticated: false,
+    body: {
+      guestName: "Expired Pilot Guest",
+      guestPhone: "+358401112233",
+      partySize: 2,
+      date: new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10),
+      time: "18:00",
+    },
+  });
+  assert.equal(expiredPilotBooking.status, 402);
+
+  await prisma.venue.update({
+    where: { id: secondOwnerVenue.id },
+    data: { plan: "ACTIVE" },
+  });
+  const noAvailableTable = await request("/public/second-bar/reservations", {
+    method: "POST",
+    authenticated: false,
+    body: {
+      guestName: "No Table Guest",
+      guestPhone: "+358401112233",
+      partySize: 2,
+      date: new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10),
+      time: "18:00",
+    },
+  });
+  assert.equal(noAvailableTable.status, 409);
 
   const bookingDate = new Date(Date.now() + 6 * 86400000).toISOString().slice(0, 10);
   let bookingLimitReached = false;
@@ -396,6 +438,23 @@ test("API supports the authenticated venue-management lifecycle", async () => {
     assert.equal(response.status, 409);
   }
   assert.equal(bookingLimitReached, true);
+
+  const demoDate = new Date(Date.now() + 4 * 86400000).toISOString().slice(0, 10);
+  const demoAvailability = await request(`/public/demo/availability?date=${demoDate}&partySize=2`, {
+    authenticated: false,
+  });
+  assert.equal(demoAvailability.status, 200);
+  assert.equal((await responseJson(demoAvailability)).slots[0].available, true);
+  const demoPage = await request("/public/velvet-room", { authenticated: false });
+  assert.equal(demoPage.status, 200);
+  const demoVenue = (await responseJson(demoPage)).venue;
+  assert.equal(demoVenue.name, "Velvet Room Helsinki");
+  const persistedDemo = await prisma.venue.findUnique({ where: { slug: "velvet-room" } });
+  assert.equal(persistedDemo.plan, "ACTIVE");
+  assert.equal(await prisma.table.count({ where: { venueId: persistedDemo.id } }), 8);
+  assert.equal(await prisma.menuItem.count({ where: { venueId: persistedDemo.id } }), 5);
+  assert.equal(await prisma.event.count({ where: { venueId: persistedDemo.id } }), 2);
+  assert.equal(await prisma.reservation.count({ where: { venueId: persistedDemo.id } }), 3);
 
   const crossVenueUpdate = await request(`/menu/${ownershipMenuItem.id}`, {
     method: "PATCH",

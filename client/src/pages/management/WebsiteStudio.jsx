@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, Check, ExternalLink, Eye, ImagePlus, Save } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, Copy, ExternalLink, Eye, ImagePlus, Save } from 'lucide-react'
 import { updateVenue } from '../../api'
 import Panel from '../../components/Panel'
 import SectionTitle from '../../components/SectionTitle'
@@ -91,6 +91,7 @@ export default function WebsiteStudio({ venue, onVenueChange, menu, events, navi
   const [error, setError] = useState('')
   const [imageMessage, setImageMessage] = useState('')
   const [saved, setSaved] = useState(false)
+  const [linkCopied, setLinkCopied] = useState(false)
   const fileInput = useRef(null)
 
   function changeField(field, value) {
@@ -168,6 +169,19 @@ export default function WebsiteStudio({ venue, onVenueChange, menu, events, navi
   }
 
   const publicUrl = `/v/${venue.slug}`
+  const shareUrl = `${window.location.origin}${publicUrl}`
+  async function copyShareUrl() {
+    setError('')
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error(t('website.copyLinkFailed'))
+      await navigator.clipboard.writeText(shareUrl)
+      setLinkCopied(true)
+      window.setTimeout(() => setLinkCopied(false), 2500)
+    } catch (copyError) {
+      setError(copyError.message || t('website.copyLinkFailed'))
+    }
+  }
+
   const previewStyle = {
     '--venue-bg': form.bgColor,
     '--venue-accent': form.accentColor,
@@ -241,7 +255,13 @@ export default function WebsiteStudio({ venue, onVenueChange, menu, events, navi
               </label>
               <div className="studio-note">
                 <ExternalLink size={17} />
-                <p>{window.location.origin}{publicUrl}</p>
+                <div className="studio-share-link">
+                  <p>{shareUrl}</p>
+                  <button className="button button-secondary" type="button" onClick={copyShareUrl}>
+                    {linkCopied ? <Check size={15} /> : <Copy size={15} />}
+                    {linkCopied ? t('website.linkCopied') : t('website.copyLink')}
+                  </button>
+                </div>
               </div>
             </div>
           </Panel>

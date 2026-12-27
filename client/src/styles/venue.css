@@ -1268,6 +1268,31 @@ html[data-panel-theme] .segmented-control button.active {
   color: #f3f4f6;
 }
 
+.public-offline-screen {
+  display: grid;
+  min-height: 100vh;
+  align-content: center;
+  justify-items: center;
+  gap: 1rem;
+  padding: 2rem;
+  background: #13161a;
+  color: #f3f4f6;
+  text-align: center;
+}
+
+.public-offline-screen .eyebrow {
+  color: #f59e0b;
+  font: 700 0.72rem var(--mono);
+  letter-spacing: 0.12em;
+}
+
+.public-offline-screen h1 {
+  max-width: 680px;
+  margin: 0;
+  font: 700 clamp(1.5rem, 4vw, 2.4rem) var(--display);
+  line-height: 1.25;
+}
+
 .public-booking-form {
   position: relative;
   width: min(100%, 680px);
@@ -1652,7 +1677,8 @@ html[data-panel-theme] .language-toggle .selected {
   min-height: 100vh;
   overflow: hidden;
   background:
-    radial-gradient(ellipse at 68% 28%, #20252c 0%, transparent 36%),
+    radial-gradient(ellipse at 73% 35%, #f59e0b20 0%, transparent 34%),
+    radial-gradient(ellipse at 68% 28%, #20252c 0%, transparent 42%),
     #13161a;
   color: #f3f4f6;
   font-family: Inter, Arial, sans-serif;
@@ -1735,7 +1761,7 @@ html[data-panel-theme] .language-toggle .selected {
   align-items: center;
   gap: clamp(2.5rem, 7vw, 7rem);
   width: min(100% - 3rem, 1200px);
-  min-height: 650px;
+  min-height: 710px;
   margin: 0 auto;
   padding: 5rem 0;
 }
@@ -1799,11 +1825,13 @@ html[data-panel-theme] .language-toggle .selected {
 }
 
 .landing-product-card {
+  position: relative;
+  overflow: hidden;
   padding: 1.35rem;
-  border: 1px solid #303741;
+  border: 1px solid #f59e0b35;
   border-radius: 18px;
-  background: linear-gradient(145deg, #1a1e24, #171a1f);
-  box-shadow: 0 28px 90px #0007;
+  background: linear-gradient(145deg, #1a1e24, #171a1f 65%, #211c13);
+  box-shadow: 0 28px 90px #0007, 0 0 55px #f59e0b0b;
 }
 
 .landing-product-top,
@@ -1923,12 +1951,12 @@ html[data-panel-theme] .language-toggle .selected {
   gap: 1rem;
   width: min(100% - 3rem, 1200px);
   margin: 0 auto;
-  padding: 0 0 5rem;
+  padding: 1rem 0 6rem;
 }
 
 .landing-feature-card {
   position: relative;
-  min-height: 220px;
+  min-height: 240px;
   padding: 1.5rem;
   border: 1px solid #2a3038;
   border-radius: 14px;
@@ -2030,6 +2058,10 @@ html[data-panel-theme] .language-toggle .selected {
   margin: 0 0 1.5rem;
   color: #aeb5bf;
   line-height: 1.65;
+}
+
+.trial-upgrade-card > .button {
+  margin: 0.25rem;
 }
 
 @media (max-width: 760px) {

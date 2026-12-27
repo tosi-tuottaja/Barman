@@ -262,7 +262,8 @@ function AppShell() {
   const trialDaysLeft = Number.isFinite(trialEndTime)
     ? Math.max(0, Math.ceil((trialEndTime - trialClock) / 86400000))
     : null
-  const trialExpired = trialDaysLeft === 0 && venue?.plan !== 'PAID'
+  const trialExpired = trialDaysLeft === 0 && !['ACTIVE', 'PAID'].includes(venue?.plan)
+  const subscriptionRequired = venue?.plan === 'UNPAID' || trialExpired
   const configuredPaymentLink = import.meta.env.VITE_STRIPE_PAYMENT_LINK
   const paymentLink = typeof configuredPaymentLink === 'string' && /^https:\/\//i.test(configuredPaymentLink)
     ? configuredPaymentLink
@@ -291,7 +292,7 @@ function AppShell() {
             <span>{t('nav.overview')} / {currentPath.slice(1).replaceAll('-', ' ').toUpperCase() || 'DASHBOARD'}</span>
             <span className="workspace-topline-status">
               {venue?.address || '—'} <i /> {workspaceLoading ? t('common.loading') : t('nav.workspaceActive')}
-              {trialDaysLeft !== null && !trialExpired && venue?.plan !== 'PAID' && (
+              {trialDaysLeft !== null && !trialExpired && ['PILOT', 'TRIAL'].includes(venue?.plan) && (
                 <span className="trial-status-pill">
                   {(venue.plan === 'PILOT' ? t('billing.pilotRemaining') : t('billing.trialRemaining'))
                     .replace('{days}', String(trialDaysLeft))}
@@ -369,7 +370,7 @@ function AppShell() {
           </footer>
         </main>
       </div>
-      {trialExpired && (
+      {subscriptionRequired && (
         <div className="trial-upgrade-overlay" role="dialog" aria-modal="true" aria-labelledby="trial-expired-title">
           <section className="trial-upgrade-card">
             <div className="eyebrow">BARMAN</div>
@@ -378,6 +379,10 @@ function AppShell() {
             <a className="button button-primary" href={paymentLink}>
               {t('billing.upgrade')}
             </a>
+            <button className="button button-secondary" type="button" onClick={signOut} disabled={logoutPending}>
+              {logoutPending ? t('common.saving') : t('billing.signOut')}
+            </button>
+            {logoutError && <p className="form-error" role="alert">{logoutError}</p>}
           </section>
         </div>
       )}

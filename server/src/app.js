@@ -3,6 +3,7 @@ const express = require("express");
 const cors = require("cors");
 const session = require("express-session");
 const bcrypt = require("bcryptjs");
+const { randomBytes, randomUUID } = require("node:crypto");
 const path = require("node:path");
 require("dotenv").config();
 
@@ -295,7 +296,9 @@ app.post(["/api/auth/register", "/api/register"], authRateLimiter, async (req, r
 
     const passwordHash = await bcrypt.hash(password, 12);
 
-    const trialEndsAt = new Date(Date.now() + (isPilot ? 60 : 14) * 24 * 60 * 60 * 1000);
+    const trialEndsAt = isPilot
+      ? new Date(Date.now() + 60 * 24 * 60 * 60 * 1000)
+      : null;
     const user = await prisma.user.create({
       data: {
         name: cleanName,
@@ -305,7 +308,7 @@ app.post(["/api/auth/register", "/api/register"], authRateLimiter, async (req, r
           create: {
             name: cleanBarName,
             slug,
-            plan: isPilot ? "PILOT" : "TRIAL",
+            plan: isPilot ? "PILOT" : "UNPAID",
             trialEndsAt,
           },
         },
@@ -420,10 +423,145 @@ app.post("/api/auth/logout", (req, res) => {
 // PUBLIC VENUE WEBSITE
 
 async function publicVenueBySlug(slug) {
+  if (slug === "velvet-room" || slug === "demo") {
+    return await prisma.venue.findUnique({ where: { slug: "velvet-room" } })
+      || seedDemoVenue();
+  }
+
   const venue = slug === "default"
     ? null
     : await prisma.venue.findUnique({ where: { slug } });
   return venue || prisma.venue.findFirst({ orderBy: { id: "asc" } });
+}
+
+function dateOffset(days) {
+  const date = new Date();
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+async function seedDemoVenue() {
+  try {
+    return await prisma.$transaction(async (transaction) => {
+      const existing = await transaction.venue.findUnique({ where: { slug: "velvet-room" } });
+      if (existing) return existing;
+
+      const owner = await transaction.user.create({
+        data: {
+          name: "BARMAN Demo",
+          email: `demo-${randomUUID()}@barman.invalid`,
+          passwordHash: await bcrypt.hash(randomBytes(32).toString("hex"), 12),
+        },
+      });
+      const venue = await transaction.venue.create({
+        data: {
+          ...defaultVenueData(owner.id, "Velvet Room Helsinki"),
+          headline: "Helsinki nights. Your place.",
+          subheadline: "Cocktails, good music and a warm welcome — tervetuloa.",
+          address: "Annankatu 12, Helsinki",
+          openingHours: "Tue–Thu 16–00, Fri–Sat 16–02",
+          accentColor: "#D5A34B",
+          bgColor: "#111315",
+          plan: "ACTIVE",
+          trialEndsAt: null,
+        },
+      });
+
+      const tableDefinitions = [
+        ["T-01", 2, "Main Floor"],
+        ["T-02", 4, "Main Floor"],
+        ["T-03", 4, "Main Floor"],
+        ["T-04", 6, "Main Floor"],
+        ["T-05", 2, "Bar"],
+        ["T-06", 4, "Bar"],
+        ["T-07", 4, "Terrace"],
+        ["T-08", 6, "Terrace"],
+      ];
+      const tables = [];
+      for (const [name, capacity, zone] of tableDefinitions) {
+        tables.push(await transaction.table.create({
+          data: { venueId: venue.id, name, capacity, zone },
+        }));
+      }
+
+      const menuDefinitions = [
+        ["Old Fashioned / Vanhanaikainen", "Cocktails", "Bourbon, bitters and orange.", 13.5],
+        ["Espresso Martini", "Cocktails", "Vodka, fresh espresso and coffee liqueur.", 11],
+        ["Nordic Gin & Tonic / Pohjoinen G&T", "Cocktails", "Finnish gin, tonic and seasonal botanicals.", 12],
+        ["Salmon Toast / Lohileipä", "Food", "Smoked salmon, dill and rye bread.", 12.5],
+        ["House Lemonade / Talon limonadi", "Non-alcoholic", "Fresh lemon, herbs and sparkling water.", 6.5],
+      ];
+      for (const [name, category, description, price] of menuDefinitions) {
+        await transaction.menuItem.create({
+          data: {
+            venueId: venue.id,
+            name,
+            category,
+            description,
+            price,
+            priceCents: Math.round(price * 100),
+          },
+        });
+      }
+
+      const eventDefinitions = [
+        ["Friday Jazz Sessions / Perjantain jazz", 5, "20:00", "Live jazz and late-night cocktails."],
+        ["Nordic Cocktail Night / Pohjoinen cocktail-ilta", 12, "19:00", "A tasting flight inspired by Finnish ingredients."],
+      ];
+      for (const [title, daysAhead, time, description] of eventDefinitions) {
+        const date = dateOffset(daysAhead);
+        await transaction.event.create({
+          data: {
+            venueId: venue.id,
+            title,
+            description,
+            date,
+            time,
+            startsAt: new Date(`${date}T${time}:00.000Z`),
+            published: true,
+          },
+        });
+      }
+
+      const bookingDate = dateOffset(1);
+      for (const [index, time] of ["18:00", "19:00", "20:00"].entries()) {
+        await transaction.reservation.create({
+          data: {
+            venueId: venue.id,
+            tableId: tables[index].id,
+            guestName: ["Aino Virtanen", "Mikael Laine", "Sofia Korhonen"][index],
+            guestEmail: `guest${index + 1}@example.test`,
+            partySize: [2, 4, 3][index],
+            date: bookingDate,
+            time,
+            status: "CONFIRMED",
+            reservationAt: new Date(`${bookingDate}T${time}:00.000Z`),
+            notes: index === 1 ? "Window seat" : null,
+          },
+        });
+      }
+
+      return venue;
+    });
+  } catch (error) {
+    if (error.code === "P2002") {
+      const existing = await prisma.venue.findUnique({ where: { slug: "velvet-room" } });
+      if (existing) return existing;
+    }
+    throw error;
+  }
+}
+
+function isVenueOffline(venue) {
+  if (venue.slug === "velvet-room") return false;
+  if (venue.plan === "UNPAID") return true;
+  return ["TRIAL", "PILOT"].includes(venue.plan)
+    && venue.trialEndsAt
+    && venue.trialEndsAt.getTime() < Date.now();
+}
+
+function sendVenueOffline(res) {
+  return res.status(402).json({ error: "VENUE_OFFLINE" });
 }
 
 app.get("/api/public/:slug", async (req, res) => {
@@ -432,6 +570,7 @@ app.get("/api/public/:slug", async (req, res) => {
     if (!venueRecord) {
       return res.status(404).json({ error: "Venue not found." });
     }
+    if (isVenueOffline(venueRecord)) return sendVenueOffline(res);
 
     const [menuItems, events] = await Promise.all([
       prisma.menuItem.findMany({
@@ -485,6 +624,7 @@ app.get("/api/public/:slug/availability", async (req, res) => {
     if (!venue) {
       return res.status(404).json({ error: "Venue not found." });
     }
+    if (isVenueOffline(venue)) return sendVenueOffline(res);
 
     const [tables, reservations] = await Promise.all([
       prisma.table.findMany({
@@ -560,6 +700,7 @@ app.post("/api/public/:slug/reservations", publicBookingRateLimiter, async (req,
     if (!venue) {
       return res.status(404).json({ error: "Venue not found." });
     }
+    if (isVenueOffline(venue)) return sendVenueOffline(res);
 
     const [tables, reservations] = await Promise.all([
       prisma.table.findMany({
