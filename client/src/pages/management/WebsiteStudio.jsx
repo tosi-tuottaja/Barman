@@ -231,10 +231,18 @@ export default function WebsiteStudio({ venue, onVenueChange, menu, events, navi
     '--preview-bg': form.bgColor,
     backgroundColor: form.bgColor,
   }
-  const previewHeroStyle = form.heroImageUrl.trim()
+  const trimmedHeroImage = form.heroImageUrl.trim()
+  const isSafePreviewImage = trimmedHeroImage
+    && !/["'\\\r\n]/.test(trimmedHeroImage)
+    && (
+      /^https?:\/\//i.test(trimmedHeroImage)
+      || /^\/(?!\/)/.test(trimmedHeroImage)
+      || /^data:image\/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmedHeroImage)
+    )
+  const previewHeroStyle = isSafePreviewImage
     ? {
       '--preview-hero-text': '#FFFFFF',
-      backgroundImage: `linear-gradient(#0008,#0008),url("${form.heroImageUrl.trim()}")`,
+      backgroundImage: `linear-gradient(#0008,#0008),url("${trimmedHeroImage}")`,
       backgroundSize: 'cover',
       backgroundPosition: 'center',
     }

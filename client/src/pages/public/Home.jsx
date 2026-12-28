@@ -259,7 +259,17 @@ export default function PublicPreview({ slug }) {
     return <main className="public-loading" role="alert">{loadError || 'Venue could not be loaded.'}</main>
   }
 
-  const heroImageSrc = venue.heroImageUrl || '/demo-hero.jpg'
+  const rawHeroImage = typeof venue.heroImageUrl === 'string' ? venue.heroImageUrl.trim() : ''
+  const isSafeHeroImage = rawHeroImage
+    && !/["'\\\r\n]/.test(rawHeroImage)
+    && (
+      /^https?:\/\//i.test(rawHeroImage)
+      || /^\/(?!\/)/.test(rawHeroImage)
+      || /^data:image\/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(rawHeroImage)
+    )
+  const heroImageSrc = isSafeHeroImage ? rawHeroImage : '/demo-hero.jpg'
+  const rawExternalUrl = typeof venue.externalWebsiteUrl === 'string' ? venue.externalWebsiteUrl.trim() : ''
+  const safeExternalUrl = /^https?:\/\//i.test(rawExternalUrl) ? rawExternalUrl : ''
   const showBookingForm = bookingOpen || isEmbed
 
   return (
@@ -269,8 +279,8 @@ export default function PublicPreview({ slug }) {
         <header className="public-header">
           <a className="public-logo" href="#public-home">{venue.name}</a>
           <nav>
-            {venue.externalWebsiteUrl && (
-              <a href={venue.externalWebsiteUrl} target="_blank" rel="noopener noreferrer">
+            {safeExternalUrl && (
+              <a href={safeExternalUrl} target="_blank" rel="noopener noreferrer">
                 {language === 'fi' ? '← Kotisivuille' : '← Main Website'}
               </a>
             )}
