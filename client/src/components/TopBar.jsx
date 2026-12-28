@@ -3,8 +3,26 @@ import { Link } from 'react-router-dom'
 import LanguageToggle from './LanguageToggle'
 import { useLanguage } from '../context/useLanguage'
 
-export default function TopBar({ user, theme, onToggleTheme, onLogout, logoutPending, logoutError }) {
-  const { t } = useLanguage()
+export default function TopBar({
+  user,
+  theme,
+  onToggleTheme,
+  onLogout,
+  logoutPending,
+  logoutError,
+  isDemo = false,
+}) {
+  const { language, t } = useLanguage()
+  const exitDemoLabel = t('top.exitDemo') !== 'top.exitDemo'
+    ? t('top.exitDemo')
+    : language === 'fi'
+      ? 'Poistu demosta'
+      : 'Exit demo'
+  const logoutLabel = isDemo
+    ? exitDemoLabel
+    : logoutPending
+      ? t('top.signingOut')
+      : t('top.signOut')
 
   return (
     <header className="topbar">
@@ -50,7 +68,7 @@ export default function TopBar({ user, theme, onToggleTheme, onLogout, logoutPen
           disabled={logoutPending}
         >
           <LogOut size={15} />
-          <span>{logoutPending ? t('top.signingOut') : t('top.signOut')}</span>
+          <span>{logoutLabel}</span>
         </button>
 
         {logoutError && <span className="logout-error" role="alert">{logoutError}</span>}

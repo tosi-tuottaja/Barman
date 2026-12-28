@@ -134,8 +134,12 @@ export function enterDemoMode() {
 
 export function exitDemoMode() {
   demoModeFallback = false
+  demoState = undefined
   try {
-    window.sessionStorage.removeItem(DEMO_MODE_KEY)
+    if (typeof window !== 'undefined') {
+      window.sessionStorage.removeItem(DEMO_MODE_KEY)
+      window.sessionStorage.removeItem(DEMO_STATE_KEY)
+    }
   } catch (error) {
     console.error('Unable to clear the browser demo session.', error)
   }

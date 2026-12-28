@@ -76,6 +76,7 @@ function AppShell() {
   const location = useLocation()
   const navigate = useNavigate()
   const initialPath = useRef(location.pathname).current
+  const authEpochRef = useRef(0)
   const { t, language } = useLanguage()
 
   const [theme, setTheme] = useState(getSavedTheme)
@@ -92,6 +93,7 @@ function AppShell() {
   const [workspaceError, setWorkspaceError] = useState('')
   const [logoutError, setLogoutError] = useState('')
   const [logoutPending, setLogoutPending] = useState(false)
+  const [demoExit, setDemoExit] = useState(null)
   const [trialClock, setTrialClock] = useState(Date.now())
 
   useEffect(() => {
@@ -118,6 +120,8 @@ function AppShell() {
   }, [modules])
 
   function applySession(session) {
+    authEpochRef.current += 1
+    setDemoExit(null)
     setUser(session.user)
     setAuthStatus('authenticated')
     setAuthError('')
@@ -163,9 +167,10 @@ function AppShell() {
         active = false
       }
     }
+    const requestEpoch = authEpochRef.current
     api.get('/auth/me')
       .then((session) => {
-        if (!active) return
+        if (!active || requestEpoch !== authEpochRef.current) return
         if (isDemoMode()) {
           setUser(demoUser)
           setAuthStatus('authenticated')
@@ -176,7 +181,7 @@ function AppShell() {
         setAuthError('')
       })
       .catch((error) => {
-        if (!active) return
+        if (!active || requestEpoch !== authEpochRef.current) return
         if (isDemoMode()) {
           setUser(demoUser)
           setAuthStatus('authenticated')
@@ -235,10 +240,14 @@ function AppShell() {
     navigate('/dashboard', { replace: true })
   }
 
+  const isDemoSession = isDemoMode() || user?.id === demoUser.id
+
   async function signOut() {
     if (logoutPending) return
-    if (isDemoMode()) {
+    if (isDemoMode() || user?.id === demoUser.id) {
+      authEpochRef.current += 1
       exitDemoMode()
+      setDemoExit({ key: location.key, pathname: location.pathname })
       setUser(null)
       setVenue(null)
       setReservations([])
@@ -246,6 +255,9 @@ function AppShell() {
       setMenu([])
       setEvents([])
       setAuthStatus('unauthenticated')
+      setAuthError('')
+      setWorkspaceError('')
+      setLogoutError('')
       navigate('/', { replace: true })
       return
     }
@@ -273,6 +285,8 @@ function AppShell() {
   }
 
   function startDemoSession() {
+    authEpochRef.current += 1
+    setDemoExit(null)
     setUser(demoUser)
     setAuthStatus('authenticated')
     setAuthError('')
@@ -280,11 +294,13 @@ function AppShell() {
   }
 
   const path = location.pathname
+  const isExitingDemoFromHere = demoExit?.key === location.key && demoExit?.pathname === path
   if (path === '/') {
     return (
       <Landing
         isAuthenticated={Boolean(user)}
         onDemoStart={startDemoSession}
+        onLogout={signOut}
       />
     )
   }
@@ -295,6 +311,7 @@ function AppShell() {
         isAuthenticated={Boolean(user)}
         autoStartDemo
         onDemoStart={startDemoSession}
+        onLogout={signOut}
       />
     )
   }
@@ -304,6 +321,7 @@ function AppShell() {
   }
 
   if (!user) {
+    if (isExitingDemoFromHere) return <Navigate to="/" replace />
     if (path === '/register') {
       return <Register onSubmit={signUp} serverError={authStatus === 'error' ? authError : ''} onRetry={() => window.location.reload()} />
     }
@@ -338,6 +356,7 @@ function AppShell() {
         onLogout={signOut}
         logoutPending={logoutPending}
         logoutError={logoutError}
+        isDemo={isDemoSession}
       />
       <div className="app-body">
         <Sidebar
@@ -360,7 +379,7 @@ function AppShell() {
               )}
             </span>
           </div>
-          {isDemoMode() && (
+          {isDemoSession && (
             <div
               role="status"
               style={{
