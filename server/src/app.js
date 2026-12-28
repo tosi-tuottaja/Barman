@@ -31,8 +31,17 @@ app.set("trust proxy", 1);
 
 app.use((req, res, next) => {
   res.set("X-Content-Type-Options", "nosniff");
-  res.set("X-Frame-Options", "SAMEORIGIN");
   res.set("Referrer-Policy", "strict-origin-when-cross-origin");
+
+  const isPublicEmbedRoute = req.path === "/v" || req.path.startsWith("/v/");
+  if (isPublicEmbedRoute) {
+    res.removeHeader("X-Frame-Options");
+    res.set("Content-Security-Policy", "frame-ancestors *");
+  } else {
+    res.set("X-Frame-Options", "SAMEORIGIN");
+    res.set("Content-Security-Policy", "frame-ancestors 'self'");
+  }
+
   next();
 });
 
@@ -581,47 +590,53 @@ app.post("/api/public/:slug/reservations", publicBookingRateLimiter, async (req,
     }
     if (isVenueOffline(venue)) return sendVenueOffline(res);
 
-    const [tables, reservations] = await Promise.all([
-      prisma.table.findMany({
-        where: { venueId: venue.id, capacity: { gte: partySize } },
-        orderBy: [{ capacity: "asc" }, { name: "asc" }],
-      }),
-      prisma.reservation.findMany({
-        where: { venueId: venue.id, date, status: { not: "CANCELLED" }, tableId: { not: null } },
-        select: { tableId: true, time: true },
-      }),
-    ]);
+const reservation = await prisma.$transaction(async (transaction) => {
+      const [tables, reservations] = await Promise.all([
+        transaction.table.findMany({
+          where: { venueId: venue.id, capacity: { gte: partySize } },
+          orderBy: [{ capacity: "asc" }, { name: "asc" }],
+        }),
+        transaction.reservation.findMany({
+          where: { venueId: venue.id, date, status: { not: "CANCELLED" }, tableId: { not: null } },
+          select: { tableId: true, time: true },
+        }),
+      ]);
 
-    const requestedStart = timeInMinutes(time);
-    const table = tables.find((candidate) => reservations.every((reservation) => (
-      reservation.tableId !== candidate.id
-      || !validTimeString(reservation.time)
-      || requestedStart + 120 <= timeInMinutes(reservation.time)
-      || timeInMinutes(reservation.time) + 120 <= requestedStart
-    )));
+      const requestedStart = timeInMinutes(time);
+      const table = tables.find((candidate) => reservations.every((existing) => (
+        existing.tableId !== candidate.id
+        || !validTimeString(existing.time)
+        || requestedStart + 120 <= timeInMinutes(existing.time)
+        || timeInMinutes(existing.time) + 120 <= requestedStart
+      )));
 
-    if (!table) {
+      if (!table) {
+        return null;
+      }
+
+      return transaction.reservation.create({
+        data: {
+          venueId: venue.id,
+          tableId: table.id,
+          guestName: name,
+          guestEmail: email,
+          guestPhone: phone,
+          partySize,
+          date,
+          time,
+          status: partySize <= 6 ? "CONFIRMED" : "PENDING",
+          reservationAt: startsAt,
+          notes: cleanNotes || null,
+        },
+        include: { table: true },
+      });
+    }, { isolationLevel: "Serializable" });
+
+    if (!reservation) {
       return res.status(409).json({ error: "No tables available for that time slot." });
     }
 
-    const reservation = await prisma.reservation.create({
-      data: {
-        venueId: venue.id,
-        tableId: table.id,
-        guestName: name,
-        guestEmail: email,
-        guestPhone: phone,
-        partySize,
-        date,
-        time,
-        status: partySize <= 6 ? "CONFIRMED" : "PENDING",
-        reservationAt: startsAt,
-        notes: cleanNotes || null,
-      },
-      include: { table: true },
-    });
-
-    const responseReservation = reservationResponse(reservation);
+     const responseReservation = reservationResponse(reservation);
     if (req.body.customerName !== undefined || req.body.reservationAt !== undefined || req.body.guestCount !== undefined) {
       return res.status(201).json({
         message: "Reservation request received.",
