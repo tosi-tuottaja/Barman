@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, Check, Copy, ExternalLink, Eye, ImagePlus, Save } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { AlertTriangle, ArrowDown, ArrowUp, BookOpen, Check, Copy, ExternalLink, Eye, ImagePlus, Save, X } from 'lucide-react'
 import { updateVenue } from '../../api'
 import Panel from '../../components/Panel'
 import SectionTitle from '../../components/SectionTitle'
@@ -74,9 +74,8 @@ function readWebsiteConfig(value) {
   }
 }
 
-export default function WebsiteStudio({ venue, onVenueChange, menu, events, navigate }) {
-  const { t } = useLanguage()
-  const [form, setForm] = useState({
+function buildFormState(venue) {
+  return {
     headline: venue.headline || 'Tervetuloa viihtymään.',
     subheadline: venue.subheadline || 'Laadukkaita juomia, hyvää ruokaa ja rentoa tunnelmaa — varaa pöytä helposti verkossa.',
     address: venue.address || '',
@@ -85,15 +84,44 @@ export default function WebsiteStudio({ venue, onVenueChange, menu, events, navi
     accentColor: venue.accentColor || '#B91C1C',
     bgColor: venue.bgColor || '#111111',
     heroImageUrl: venue.heroImageUrl || '',
-  })
+  }
+}
+
+export default function WebsiteStudio({ venue, onVenueChange, menu, events, navigate }) {
+  const { language, t } = useLanguage()
+  const isFi = language === 'fi'
+
+  const [form, setForm] = useState(() => buildFormState(venue))
   const [websiteConfig, setWebsiteConfig] = useState(() => readWebsiteConfig(venue.sectionsConfig))
+  const [savedSnapshot, setSavedSnapshot] = useState(() => JSON.stringify({
+    form: buildFormState(venue),
+    config: readWebsiteConfig(venue.sectionsConfig),
+  }))
   const [saving, setSaving] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState('')
   const [imageMessage, setImageMessage] = useState('')
   const [saved, setSaved] = useState(false)
   const [linkCopied, setLinkCopied] = useState(false)
+  const [bookingLinkCopied, setBookingLinkCopied] = useState(false)
+  const [embedCopied, setEmbedCopied] = useState(false)
+  const [guideOpen, setGuideOpen] = useState(false)
   const fileInput = useRef(null)
+
+  const currentSnapshot = useMemo(
+    () => JSON.stringify({ form, config: websiteConfig }),
+    [form, websiteConfig],
+  )
+  const hasUnsavedChanges = currentSnapshot !== savedSnapshot
+
+  useEffect(() => {
+    if (!guideOpen) return undefined
+    function onKeyDown(event) {
+      if (event.key === 'Escape') setGuideOpen(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [guideOpen])
 
   function changeField(field, value) {
     setForm((current) => ({ ...current, [field]: value }))
@@ -140,7 +168,7 @@ export default function WebsiteStudio({ venue, onVenueChange, menu, events, navi
   }
 
   async function saveWebsite(event) {
-    event.preventDefault()
+    if (event?.preventDefault) event.preventDefault()
     setSaving(true)
     setError('')
     setSaved(false)
@@ -150,7 +178,7 @@ export default function WebsiteStudio({ venue, onVenueChange, menu, events, navi
         customCss: websiteConfig.customCss,
       })
       if (config.length > 10000) throw new Error(t('website.cssTooLong'))
-      const { venue: updated } = await updateVenue({
+      const payload = {
         ...form,
         headline: form.headline.trim(),
         subheadline: form.subheadline.trim(),
@@ -159,7 +187,13 @@ export default function WebsiteStudio({ venue, onVenueChange, menu, events, navi
         externalWebsiteUrl: form.externalWebsiteUrl.trim() || null,
         heroImageUrl: form.heroImageUrl.trim() || null,
         sectionsConfig: config,
-      })
+      }
+      const { venue: updated } = await updateVenue(payload)
+      const nextForm = buildFormState(updated)
+      const nextConfig = readWebsiteConfig(updated.sectionsConfig)
+      setForm(nextForm)
+      setWebsiteConfig(nextConfig)
+      setSavedSnapshot(JSON.stringify({ form: nextForm, config: nextConfig }))
       onVenueChange(updated)
       setSaved(true)
       window.setTimeout(() => setSaved(false), 3000)
@@ -172,13 +206,16 @@ export default function WebsiteStudio({ venue, onVenueChange, menu, events, navi
 
   const publicUrl = `/v/${venue.slug}`
   const shareUrl = `${window.location.origin}${publicUrl}`
-  async function copyShareUrl() {
+  const bookingAppUrl = `${window.location.origin}${publicUrl}?book=1&embed=1`
+  const iframeSnippet = `<iframe src="${bookingAppUrl}" title="${venue.name} — ${isFi ? 'Pöytävaraus' : 'Table booking'}" width="100%" height="680" style="border:0;border-radius:12px;" loading="lazy"></iframe>`
+
+  async function copyText(text, setCopiedState) {
     setError('')
     try {
       if (!navigator.clipboard?.writeText) throw new Error(t('website.copyLinkFailed'))
-      await navigator.clipboard.writeText(shareUrl)
-      setLinkCopied(true)
-      window.setTimeout(() => setLinkCopied(false), 2500)
+      await navigator.clipboard.writeText(text)
+      setCopiedState(true)
+      window.setTimeout(() => setCopiedState(false), 2500)
     } catch (copyError) {
       setError(copyError.message || t('website.copyLinkFailed'))
     }
@@ -212,6 +249,47 @@ export default function WebsiteStudio({ venue, onVenueChange, menu, events, navi
 
   return (
     <>
+      {hasUnsavedChanges && (
+        <div
+          className="studio-unsaved-banner"
+          role="status"
+          aria-live="polite"
+          style={{
+            position: 'fixed',
+            top: '1rem',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 60,
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.75rem',
+            padding: '0.6rem 0.9rem',
+            borderRadius: '999px',
+            background: 'rgba(20, 20, 22, 0.96)',
+            border: '1px solid rgba(255, 255, 255, 0.16)',
+            boxShadow: '0 10px 30px rgba(0, 0, 0, 0.45)',
+            color: '#fff',
+            fontSize: '0.85rem',
+          }}
+        >
+          <AlertTriangle size={15} />
+          <span>
+            {isFi
+              ? 'Sinulla on tallentamattomia muutoksia — tallenna ennen poistumista.'
+              : 'You have unsaved changes — save before leaving this page.'}
+          </span>
+          <button
+            className="button button-primary"
+            type="button"
+            disabled={saving || uploading}
+            onClick={() => saveWebsite()}
+            style={{ padding: '0.3rem 0.75rem', fontSize: '0.8rem' }}
+          >
+            {saving ? t('common.saving') : (isFi ? 'Tallenna' : 'Save')}
+          </button>
+        </div>
+      )}
+
       <SectionTitle
         eyebrow={t('website.eyebrow')}
         title={t('nav.website')}
@@ -272,14 +350,35 @@ export default function WebsiteStudio({ venue, onVenueChange, menu, events, navi
                 <span><strong>{t('website.backgroundColor')}</strong><small>{t('website.backgroundHelp')}</small></span>
                 <input type="color" value={form.bgColor} onChange={(event) => changeField('bgColor', event.target.value)} />
               </label>
+
               <div className="studio-note">
                 <ExternalLink size={17} />
                 <div className="studio-share-link">
                   <p>{shareUrl}</p>
-                  <button className="button button-secondary" type="button" onClick={copyShareUrl}>
+                  <button className="button button-secondary" type="button" onClick={() => copyText(shareUrl, setLinkCopied)}>
                     {linkCopied ? <Check size={15} /> : <Copy size={15} />}
                     {linkCopied ? t('website.linkCopied') : t('website.copyLink')}
                   </button>
+                </div>
+              </div>
+
+              <div className="studio-note">
+                <BookOpen size={17} />
+                <div className="studio-share-link">
+                  <strong>{isFi ? 'Varaussovelluksen linkki' : 'Booking application link'}</strong>
+                  <p>{bookingAppUrl}</p>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+                    <button className="button button-secondary" type="button" onClick={() => copyText(bookingAppUrl, setBookingLinkCopied)}>
+                      {bookingLinkCopied ? <Check size={15} /> : <Copy size={15} />}
+                      {bookingLinkCopied
+                        ? (isFi ? 'Linkki kopioitu' : 'Link copied')
+                        : (isFi ? 'Kopioi varauslinkki' : 'Copy booking link')}
+                    </button>
+                    <button className="button button-secondary" type="button" onClick={() => setGuideOpen(true)}>
+                      <BookOpen size={15} />
+                      {isFi ? 'Käyttöohje' : 'Guide'}
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -356,6 +455,112 @@ export default function WebsiteStudio({ venue, onVenueChange, menu, events, navi
           </button>
         </div>
       </form>
+
+      {guideOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={isFi ? 'Varaussovelluksen linkin käyttöohje' : 'Booking link guide'}
+          onClick={() => setGuideOpen(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 80,
+            background: 'rgba(0, 0, 0, 0.72)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1rem',
+          }}
+        >
+          <div
+            onClick={(event) => event.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: '540px',
+              background: '#17171a',
+              border: '1px solid rgba(255, 255, 255, 0.14)',
+              borderRadius: '14px',
+              padding: '1.25rem 1.4rem',
+              color: '#fff',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.9rem',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem' }}>
+              <h3 style={{ margin: 0, fontSize: '1.05rem' }}>
+                {isFi ? 'Varaussovelluksen linkin käyttö' : 'How to use the booking link'}
+              </h3>
+              <button
+                type="button"
+                className="small-action"
+                onClick={() => setGuideOpen(false)}
+                aria-label={isFi ? 'Sulje ohje' : 'Close guide'}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <p style={{ margin: 0, fontSize: '0.9rem', opacity: 0.88 }}>
+              {isFi
+                ? 'Tämä linkki avaa pelkän varauslomakkeen ilman muuta sivuston sisältöä — sopii suoraan oman kotisivusi "Varaa pöytä" -painikkeeseen.'
+                : 'This link opens only the booking form without extra page sections — ideal for a "Reserve a Table" button on your existing website.'}
+            </p>
+
+            <ol style={{ margin: 0, paddingLeft: '1.2rem', display: 'flex', flexDirection: 'column', gap: '0.45rem', fontSize: '0.88rem' }}>
+              <li>
+                {isFi
+                  ? 'Kopioi varaussovelluksen linkki yllä olevalla painikkeella.'
+                  : 'Copy the booking application link using the copy button.'}
+              </li>
+              <li>
+                {isFi
+                  ? 'Liitä se oman kotisivusi varauspainikkeen tai -linkin osoitteeksi (esim. Squarespace, Wix, WordPress tai oma koodi).'
+                  : 'Paste it as the destination URL on your existing website’s booking button or link (e.g. Squarespace, Wix, WordPress, or custom HTML).'}
+              </li>
+              <li>
+                {isFi
+                  ? 'Jos haluat upottaa varauslomakkeen suoraan sivulle, voit liittää alle valmiin upotuskoodin HTML-lohkoon.'
+                  : 'If you prefer embedding the form inside a page, paste the snippet below into an HTML/embed block.'}
+              </li>
+            </ol>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+              <span style={{ fontSize: '0.8rem', opacity: 0.78 }}>
+                {isFi ? 'Valinnainen upotuskoodi (HTML)' : 'Optional embed snippet (HTML)'}
+              </span>
+              <textarea
+                readOnly
+                rows="3"
+                value={iframeSnippet}
+                style={{
+                  width: '100%',
+                  fontSize: '0.78rem',
+                  fontFamily: 'monospace',
+                  background: '#0f0f12',
+                  color: '#e5e7eb',
+                  border: '1px solid rgba(255, 255, 255, 0.14)',
+                  borderRadius: '8px',
+                  padding: '0.6rem',
+                }}
+              />
+              <div>
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  onClick={() => copyText(iframeSnippet, setEmbedCopied)}
+                >
+                  {embedCopied ? <Check size={15} /> : <Copy size={15} />}
+                  {embedCopied
+                    ? (isFi ? 'Upotuskoodi kopioitu' : 'Embed copied')
+                    : (isFi ? 'Kopioi upotuskoodi' : 'Copy embed snippet')}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   )
 }

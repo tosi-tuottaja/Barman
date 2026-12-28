@@ -91,8 +91,13 @@ function readPublicConfig(config) {
 
 export default function PublicPreview({ slug }) {
   const { language, t } = useLanguage()
+  const searchParams = useMemo(() => new URLSearchParams(window.location.search), [])
+  const autoBookParam = searchParams.get('book') === '1'
+  const isEmbed = searchParams.get('embed') === '1'
+
   const [loadResult, setLoadResult] = useState({ slug: null, data: null, error: '' })
-  const [bookingOpen, setBookingOpen] = useState(false)
+  const [bookingOpen, setBookingOpen] = useState(() => autoBookParam || isEmbed)
+  const [autoScrolled, setAutoScrolled] = useState(false)
   const [date, setDate] = useState(() => localDateOffset(1))
   const [partySize, setPartySize] = useState(2)
   const [slots, setSlots] = useState([])
@@ -163,6 +168,19 @@ export default function PublicPreview({ slug }) {
   }, [requestSlug])
 
   useEffect(() => {
+    if (!venue || autoScrolled) return
+    if (autoBookParam || isEmbed) {
+      setBookingOpen(true)
+      setAutoScrolled(true)
+      if (!isEmbed) {
+        requestAnimationFrame(() => {
+          document.getElementById('public-contact')?.scrollIntoView({ behavior: 'smooth' })
+        })
+      }
+    }
+  }, [venue, autoBookParam, isEmbed, autoScrolled])
+
+  useEffect(() => {
     if (!bookingOpen || !publicData?.venue?.slug) return undefined
     let active = true
     getPublicAvailability(publicData.venue.slug, date, partySize)
@@ -190,7 +208,9 @@ export default function PublicPreview({ slug }) {
     setBookingOpen(true)
     setBookingError('')
     setBookingSuccess('')
-    document.getElementById('public-contact')?.scrollIntoView({ behavior: 'smooth' })
+    if (!isEmbed) {
+      document.getElementById('public-contact')?.scrollIntoView({ behavior: 'smooth' })
+    }
   }
 
   async function submitBooking(event) {
@@ -240,29 +260,32 @@ export default function PublicPreview({ slug }) {
   }
 
   const heroImageSrc = venue.heroImageUrl || '/demo-hero.jpg'
+  const showBookingForm = bookingOpen || isEmbed
 
   return (
-    <div className="public-site live-public-site" style={cssVars}>
+    <div className={`public-site live-public-site${isEmbed ? ' public-site--embed' : ''}`} style={cssVars}>
       {venueConfig.customCss && <style data-venue-custom-css>{venueConfig.customCss}</style>}
-      <header className="public-header">
-        <a className="public-logo" href="#public-home">{venue.name}</a>
-        <nav>
-          {venue.externalWebsiteUrl && (
-            <a href={venue.externalWebsiteUrl} target="_blank" rel="noopener noreferrer">
-              {language === 'fi' ? '← Kotisivuille' : '← Main Website'}
-            </a>
-          )}
-          {enabledSections.has('menu') && <a href="#public-menu">{language === 'fi' ? 'LISTALLA' : 'MENU'}</a>}
-          {enabledSections.has('events') && events.length > 0 && <a href="#public-events">{language === 'fi' ? 'TAPAHTUMAT' : 'EVENTS'}</a>}
-          {enabledSections.has('hours') && <a href="#public-contact">{language === 'fi' ? 'SIJAINTI' : 'LOCATION'}</a>}
-        </nav>
-        <button className="button button-primary" type="button" onClick={openBooking}>
-          {language === 'fi' ? 'Varaa pöytä' : 'Reserve a Table'}
-        </button>
-      </header>
+      {!isEmbed && (
+        <header className="public-header">
+          <a className="public-logo" href="#public-home">{venue.name}</a>
+          <nav>
+            {venue.externalWebsiteUrl && (
+              <a href={venue.externalWebsiteUrl} target="_blank" rel="noopener noreferrer">
+                {language === 'fi' ? '← Kotisivuille' : '← Main Website'}
+              </a>
+            )}
+            {enabledSections.has('menu') && <a href="#public-menu">{language === 'fi' ? 'LISTALLA' : 'MENU'}</a>}
+            {enabledSections.has('events') && events.length > 0 && <a href="#public-events">{language === 'fi' ? 'TAPAHTUMAT' : 'EVENTS'}</a>}
+            {enabledSections.has('hours') && <a href="#public-contact">{language === 'fi' ? 'SIJAINTI' : 'LOCATION'}</a>}
+          </nav>
+          <button className="button button-primary" type="button" onClick={openBooking}>
+            {language === 'fi' ? 'Varaa pöytä' : 'Reserve a Table'}
+          </button>
+        </header>
+      )}
 
       <main id="public-home" className="public-sections-layout">
-        {enabledSections.has('hero') && (
+        {!isEmbed && enabledSections.has('hero') && (
           <section
             className="public-hero public-hero--fullbleed"
             aria-label={language === 'fi' ? 'Ravintolan tunnelmallinen sisustus' : 'Atmospheric restaurant interior'}
@@ -325,7 +348,7 @@ export default function PublicPreview({ slug }) {
           </section>
         )}
 
-        {enabledSections.has('menu') && <section id="public-menu" className="public-section" style={{ order: sectionOrder('menu') }}>
+        {!isEmbed && enabledSections.has('menu') && <section id="public-menu" className="public-section" style={{ order: sectionOrder('menu') }}>
           <div className="public-section-heading">
             <div><div className="eyebrow">01 / {language === 'fi' ? 'RUOKA JA JUOMA' : 'FOOD & DRINK'}</div><h2>{language === 'fi' ? 'Listalla.' : 'On the menu.'}</h2></div>
             <span>{language === 'fi' ? 'JUOMAT' : 'SELECTED DRINKS'}</span>
@@ -357,7 +380,7 @@ export default function PublicPreview({ slug }) {
           </div>
         </section>}
 
-        {enabledSections.has('events') && events.length > 0 && <section id="public-events" className="public-section public-events" style={{ order: sectionOrder('events') }}>
+        {!isEmbed && enabledSections.has('events') && events.length > 0 && <section id="public-events" className="public-section public-events" style={{ order: sectionOrder('events') }}>
           <div className="public-section-heading">
             <div><div className="eyebrow">02 / {language === 'fi' ? 'TULOSSA' : "WHAT'S ON"}</div><h2>{language === 'fi' ? 'Tulevat tapahtumat.' : 'Coming up.'}</h2></div>
             <span>{language === 'fi' ? 'TAPAHTUMAT' : 'UPCOMING EVENTS'}</span>
@@ -379,7 +402,7 @@ export default function PublicPreview({ slug }) {
         </section>}
 
         <section id="public-contact" className="public-contact" style={{ order: sectionOrder('hours') }}>
-          {enabledSections.has('hours') && (
+          {!isEmbed && enabledSections.has('hours') && (
             <div className="public-contact-details">
               <div className="eyebrow">04 / {language === 'fi' ? 'AUKIOLOAJAT JA SIJAINTI' : 'HOURS & LOCATION'}</div>
               <h2>{language === 'fi' ? 'Nähdään pian.' : 'See you soon.'}</h2>
@@ -387,11 +410,13 @@ export default function PublicPreview({ slug }) {
               <p>{venue.openingHours}</p>
             </div>
           )}
-          <button className="button button-secondary" type="button" onClick={() => setBookingOpen((open) => !open)}>
-            {language === 'fi' ? 'Varaa pöytä' : 'Reserve a Table'}
-          </button>
+          {!isEmbed && (
+            <button className="button button-secondary" type="button" onClick={() => setBookingOpen((open) => !open)}>
+              {language === 'fi' ? 'Varaa pöytä' : 'Reserve a Table'}
+            </button>
+          )}
 
-          {bookingOpen && (
+          {showBookingForm && (
             <form className="public-booking-form" onSubmit={submitBooking}>
               <h3>{language === 'fi' ? 'Varaa pöytä' : 'Make a reservation'}</h3>
               <div className="public-booking-grid">
@@ -414,12 +439,16 @@ export default function PublicPreview({ slug }) {
               <button className="button button-primary" type="submit" disabled={bookingLoading || !time}>
                 {bookingLoading ? (language === 'fi' ? 'Lähetetään…' : 'Sending…') : (language === 'fi' ? 'Lähetä varaus' : 'Request booking')}
               </button>
-              <button className="public-booking-close" type="button" onClick={() => setBookingOpen(false)} aria-label={language === 'fi' ? 'Sulje varauslomake' : 'Close booking form'}><X size={15} /></button>
+              {!isEmbed && (
+                <button className="public-booking-close" type="button" onClick={() => setBookingOpen(false)} aria-label={language === 'fi' ? 'Sulje varauslomake' : 'Close booking form'}><X size={15} /></button>
+              )}
             </form>
           )}
         </section>
       </main>
-      <footer className="public-footer">{venue.name} <span>///</span> POWERED BY BARMAN</footer>
+      {!isEmbed && (
+        <footer className="public-footer">{venue.name} <span>///</span> POWERED BY BARMAN</footer>
+      )}
     </div>
   )
 }

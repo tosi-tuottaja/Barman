@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef } from 'react'
-import { Armchair, ArrowRight, ArrowUpRight, CalendarCheck2, Globe2 } from 'lucide-react'
+import { Armchair, ArrowRight, ArrowUpRight, CalendarCheck2, Globe2, LogOut } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { enterDemoMode } from '../api'
 import LanguageToggle from '../components/LanguageToggle'
 import { useLanguage } from '../context/useLanguage'
 
-export default function Landing({ isAuthenticated, onDemoStart, autoStartDemo = false }) {
-  const { t } = useLanguage()
+export default function Landing({ isAuthenticated, onDemoStart, onLogout, autoStartDemo = false }) {
+  const { language, t } = useLanguage()
   const navigate = useNavigate()
   const autoStarted = useRef(false)
   const features = [
@@ -15,11 +15,33 @@ export default function Landing({ isAuthenticated, onDemoStart, autoStartDemo = 
     { icon: Globe2, title: t('landing.websiteTitle'), description: t('landing.websiteBody') },
   ]
 
+  const logoutLabel = t('landing.logout') !== 'landing.logout'
+    ? t('landing.logout')
+    : language === 'fi'
+      ? 'Kirjaudu ulos'
+      : 'Sign out'
+
   const startDemo = useCallback(() => {
     enterDemoMode()
     onDemoStart()
     navigate('/dashboard', { replace: true })
   }, [navigate, onDemoStart])
+
+  const handleLogout = useCallback(() => {
+    if (typeof onLogout === 'function') {
+      onLogout()
+      return
+    }
+    try {
+      localStorage.removeItem('token')
+      localStorage.removeItem('authToken')
+      localStorage.removeItem('barman_token')
+    } catch {
+      // Ignore storage errors in restricted contexts
+    }
+    navigate('/', { replace: true })
+    window.location.reload()
+  }, [navigate, onLogout])
 
   useEffect(() => {
     if (!autoStartDemo || autoStarted.current) return
@@ -38,7 +60,17 @@ export default function Landing({ isAuthenticated, onDemoStart, autoStartDemo = 
           <Link to="/v/barman-ravintola">{t('landing.customerDemo')}</Link>
           <LanguageToggle />
           {isAuthenticated ? (
-            <Link className="landing-nav-link" to="/dashboard">{t('landing.dashboard')}</Link>
+            <>
+              <Link className="landing-nav-link" to="/dashboard">{t('landing.dashboard')}</Link>
+              <button
+                className="button button-secondary landing-nav-logout"
+                type="button"
+                onClick={handleLogout}
+              >
+                <LogOut size={15} />
+                <span>{logoutLabel}</span>
+              </button>
+            </>
           ) : (
             <>
               <Link className="landing-nav-link" to="/login">{t('landing.login')}</Link>
@@ -58,6 +90,11 @@ export default function Landing({ isAuthenticated, onDemoStart, autoStartDemo = 
               {isAuthenticated ? t('landing.dashboard') : t('landing.startFree')}
               <ArrowRight size={17} />
             </Link>
+            {!isAuthenticated && (
+              <Link className="button button-secondary" to="/login">
+                {t('landing.login')}
+              </Link>
+            )}
           </div>
           <div className="landing-pricing-line">{t('landing.pricing')}</div>
         </div>
