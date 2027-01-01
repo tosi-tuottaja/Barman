@@ -68,7 +68,7 @@ try {
   }
 
   if (exitCode === 0) {
-    exitCode = runNodeScript(["--test", "test/app.test.js"]);
+    exitCode = runNodeScript(["--test", "test/app.test.js", "test/booking-time.test.js"]);
   }
 } catch (error) {
   console.error(error);

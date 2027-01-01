@@ -75,6 +75,11 @@ function createDemoState() {
       plan: 'ACTIVE',
       trialEndsAt: null,
     },
+    rooms: [
+      { id: 1, venueId: 1, name: 'Pääsali / Main Hall', sortOrder: 0, isDefault: true, archivedAt: null },
+      { id: 2, venueId: 1, name: 'Bar', sortOrder: 1, isDefault: false, archivedAt: null },
+      { id: 3, venueId: 1, name: 'Terrace', sortOrder: 2, isDefault: false, archivedAt: null },
+    ],
     tables: [
       { id: 1, name: 'T-01', capacity: 2, zone: 'Main Floor', status: 'RESERVED' },
       { id: 2, name: 'T-02', capacity: 4, zone: 'Main Floor', status: 'OCCUPIED' },
@@ -84,7 +89,11 @@ function createDemoState() {
       { id: 6, name: 'T-06', capacity: 4, zone: 'Bar', status: 'AVAILABLE' },
       { id: 7, name: 'T-07', capacity: 6, zone: 'Terrace', status: 'AVAILABLE' },
       { id: 8, name: 'T-08', capacity: 4, zone: 'Main Floor', status: 'AVAILABLE' },
-    ].map((table) => ({ ...table, venueId: 1 })),
+    ].map((table) => ({
+      ...table,
+      venueId: 1,
+      roomId: table.zone === 'Main Floor' ? 1 : table.zone === 'Bar' ? 2 : 3,
+    })),
     menuItems: [
       { id: 1, name: 'Pohjolan Old Fashioned', category: 'Cocktails', description: 'Ruisviskiä, vaahteraa ja aromaattisia bittereitä.', price: 14.5, available: true },
       { id: 2, name: 'Espresso Martini', category: 'Cocktails', description: 'Vodkaa, tuoretta espressoa ja kahvilikööriä.', price: 13, available: true },
@@ -191,12 +200,14 @@ function demoReservation(reservation) {
 
 function demoTable(table) {
   const today = localDateString()
-  const reservations = getDemoState().reservations
+  const state = getDemoState()
+  const reservations = state.reservations
     .filter((reservation) => String(reservation.tableId) === String(table.id)
       && reservation.date === today
       && reservation.status !== 'CANCELLED')
     .map(demoReservation)
-  return { ...copy(table), reservations }
+  const room = (state.rooms || []).find((item) => String(item.id) === String(table.roomId))
+  return { ...copy(table), room: room ? copy(room) : null, reservations }
 }
 
 function syncTableStatus(tableId) {
@@ -239,6 +250,29 @@ function tableAvailable(table, date, time, partySize) {
       || reservation.status === 'CANCELLED') return false
     return Math.abs(minutesOfDay(reservation.time) - targetTime) < 120
   })
+}
+
+function getDemoWalkInAvailability(durationMinutes, bufferMinutes, walkInLeadMinutes = 60) {
+  const now = new Date()
+  const bookingEnd = now.getTime() + (durationMinutes + bufferMinutes) * 60_000
+  const leadEnd = now.getTime() + walkInLeadMinutes * 60_000
+  const reservations = getDemoState().reservations
+  const tables = getDemoState().tables
+    .filter((table) => table.status === 'AVAILABLE' && !reservations.some((reservation) => {
+      if (String(reservation.tableId) !== String(table.id)) return false
+      if (reservation.status === 'SEATED') return true
+      if (!['PENDING', 'CONFIRMED'].includes(reservation.status)) return false
+
+      const reservationStart = new Date(`${reservation.date}T${reservation.time}:00`).getTime()
+      if (!Number.isFinite(reservationStart)) return true
+      const reservationEnd = reservationStart + (durationMinutes + bufferMinutes) * 60_000
+      const startsWithinLead = reservationStart >= now.getTime() && reservationStart <= leadEnd
+      const overlapsBooking = reservationStart < bookingEnd && reservationEnd > now.getTime()
+      return startsWithinLead || overlapsBooking
+    }))
+    .map(({ id, name, capacity }) => ({ id, name, capacity }))
+
+  return { count: tables.length, tables, calculatedAt: now.toISOString() }
 }
 
 function localPublicVenue() {
@@ -329,6 +363,29 @@ export const deleteReservation = async (id) => {
 export const getTables = async () => {
   if (isDemoMode()) return { tables: copy(getDemoState().tables.map(demoTable)) }
   return request('/tables')
+}
+
+export const getRooms = async () => {
+  if (isDemoMode()) {
+    const rooms = (getDemoState().rooms || [])
+      .filter((room) => !room.archivedAt)
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name))
+    return { rooms: copy(rooms) }
+  }
+  return request('/rooms')
+}
+
+export const getWalkInAvailability = async (venueId, durationMinutes = 120, bufferMinutes = 0) => {
+  if (venueId === null || venueId === undefined) {
+    throw new Error('A venue is required to check walk-in availability.')
+  }
+  if (isDemoMode()) return getDemoWalkInAvailability(durationMinutes, bufferMinutes)
+
+  const query = new URLSearchParams({
+    durationMinutes: String(durationMinutes),
+    bufferMinutes: String(bufferMinutes),
+  })
+  return request(`/walk-in/availability?${query}`)
 }
 
 export const createTable = async (data) => {

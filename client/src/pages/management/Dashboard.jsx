@@ -41,7 +41,16 @@ function tableIsFree(table, date, time, duration) {
   ))
 }
 
-export default function Dashboard({ reservations, tables, onRefresh, modules, navigate }) {
+export default function Dashboard({
+  reservations,
+  tables,
+  onRefresh,
+  modules,
+  navigate,
+  walkInReadyCount,
+  walkInAvailabilityError,
+  refreshWalkInAvailability,
+}) {
   const { t, language } = useLanguage()
   const [now, setNow] = useState(() => new Date())
   const [modal, setModal] = useState('')
@@ -52,6 +61,7 @@ export default function Dashboard({ reservations, tables, onRefresh, modules, na
   const [date, setDate] = useState(() => localDate())
   const [time, setTime] = useState(() => nextTimeSlot().time)
   const [tableId, setTableId] = useState('')
+  const [staffOverride, setStaffOverride] = useState(false)
   const [notes, setNotes] = useState('')
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
@@ -68,7 +78,10 @@ export default function Dashboard({ reservations, tables, onRefresh, modules, na
   const currentMinutes = now.getHours() * 60 + now.getMinutes()
   const nextArrival = tonight.find((reservation) => minutesFromTime(reservation.time) >= currentMinutes)
   const walkInTables = tables
-    .filter((table) => table.capacity >= Number(partySize) && tableIsFree(table, date, time, modules.bookingDuration))
+    .filter((table) => (
+      (staffOverride || table.capacity >= Number(partySize))
+      && tableIsFree(table, date, time, modules.bookingDuration)
+    ))
     .sort((a, b) => a.capacity - b.capacity || a.name.localeCompare(b.name))
   const selectedTableId = tableId || (modal === 'walkin' ? String(walkInTables[0]?.id || '') : '')
 
@@ -79,6 +92,7 @@ export default function Dashboard({ reservations, tables, onRefresh, modules, na
     setGuestEmail('')
     setGuestPhone('')
     setPartySize(2)
+    setStaffOverride(false)
     setDate(slot.date)
     setTime(slot.time)
     setTableId('')
@@ -91,6 +105,16 @@ export default function Dashboard({ reservations, tables, onRefresh, modules, na
     setSaving(true)
     setError('')
     try {
+      const party = Number(partySize)
+      if (!Number.isInteger(party) || party < 1 || party > 20) {
+        setError(t('dashboard.partySizeRange'))
+        return
+      }
+      const selectedTable = tables.find((table) => String(table.id) === String(selectedTableId))
+      if (selectedTable && party > selectedTable.capacity && !staffOverride) {
+        setError(t('dashboard.capacityOverrideRequired'))
+        return
+      }
       if (modal === 'walkin' && !selectedTableId) {
         setError(t('reservations.noTable'))
         return
@@ -99,14 +123,14 @@ export default function Dashboard({ reservations, tables, onRefresh, modules, na
         guestName: guestName.trim(),
         guestEmail: guestEmail.trim() || undefined,
         guestPhone: guestPhone.trim() || undefined,
-        partySize: Number(partySize),
+        partySize: party,
         date,
         time,
         tableId: selectedTableId ? Number(selectedTableId) : undefined,
         status: modal === 'walkin' ? 'SEATED' : 'PENDING',
         notes: notes.trim() || undefined,
       })
-      await onRefresh()
+      await Promise.all([onRefresh(), refreshWalkInAvailability()])
       setModal('')
     } catch (requestError) {
       setError(requestError.message)
@@ -125,6 +149,15 @@ export default function Dashboard({ reservations, tables, onRefresh, modules, na
         description={t('dashboard.description')}
         action={(
           <div className="section-title-actions">
+            {modules.walkIn && (
+              <span className="walk-in-ready-count" role={walkInAvailabilityError ? 'alert' : 'status'}>
+                {walkInAvailabilityError
+                  ? t('dashboard.walkInUnavailable')
+                  : walkInReadyCount === null
+                    ? t('dashboard.walkInChecking')
+                    : t('dashboard.walkInReady').replace('{count}', String(walkInReadyCount))}
+              </span>
+            )}
             {modules.walkIn && (
               <button className="button button-secondary" type="button" onClick={() => openModal('walkin')}>
                 <Users size={16} /> + {t('dashboard.walkIn')}
@@ -238,6 +271,17 @@ export default function Dashboard({ reservations, tables, onRefresh, modules, na
               <label className="field">
                 <span>{t('form.partySize')}</span>
                 <input type="number" min="1" max="20" required value={partySize} onChange={(event) => setPartySize(event.target.value)} />
+              </label>
+              <label className="staff-override-toggle field-wide">
+                <input
+                  type="checkbox"
+                  checked={staffOverride}
+                  onChange={(event) => setStaffOverride(event.target.checked)}
+                />
+                <span>
+                  <strong>{t('dashboard.staffOverride')}</strong>
+                  <small>{t('dashboard.staffOverrideHelp')}</small>
+                </span>
               </label>
               <label className="field">
                 <span>{t('form.date')}</span>

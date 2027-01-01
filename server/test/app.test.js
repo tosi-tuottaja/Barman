@@ -95,6 +95,19 @@ test("API supports the authenticated venue-management lifecycle", async () => {
   assert.equal(session.status, 200);
   assert.equal((await responseJson(session)).user.name, "First Owner");
   assert.equal((await request("/bar")).status, 200);
+  const venueRooms = await request("/rooms");
+  assert.equal(venueRooms.status, 200);
+  assert.deepEqual((await responseJson(venueRooms)).rooms, []);
+
+  const walkInAvailability = await request("/walk-in/availability");
+  assert.equal(walkInAvailability.status, 200);
+  const walkInData = await responseJson(walkInAvailability);
+  assert.equal(walkInData.count, 0);
+  assert.deepEqual(walkInData.tables, []);
+  assert.ok(Number.isFinite(Date.parse(walkInData.calculatedAt)));
+  const invalidWalkInDuration = await request("/walk-in/availability?durationMinutes=0");
+  assert.equal(invalidWalkInDuration.status, 400);
+  assert.deepEqual(await responseJson(invalidWalkInDuration), { error: "INVALID_DURATION" });
 
   const venueSettings = await request("/venue");
   const registeredVenue = (await responseJson(venueSettings)).venue;

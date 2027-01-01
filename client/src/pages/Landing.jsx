@@ -2,8 +2,10 @@ import { useCallback, useEffect, useRef } from 'react'
 import { Armchair, ArrowRight, ArrowUpRight, CalendarCheck2, Globe2, LogOut } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { enterDemoMode } from '../api'
+import ConfirmSignOutModal from '../components/ConfirmSignOutModal'
 import LanguageToggle from '../components/LanguageToggle'
 import { useLanguage } from '../context/useLanguage'
+import { requestSignOut } from '../utils/requestSignOut'
 
 export default function Landing({ isAuthenticated, onDemoStart, onLogout, autoStartDemo = false }) {
   const { language, t } = useLanguage()
@@ -50,6 +52,7 @@ export default function Landing({ isAuthenticated, onDemoStart, onLogout, autoSt
   }, [autoStartDemo, startDemo])
 
   return (
+    <>
     <main className="landing-site">
       <header className="landing-header">
         <Link className="landing-brand" to="/">
@@ -65,7 +68,7 @@ export default function Landing({ isAuthenticated, onDemoStart, onLogout, autoSt
               <button
                 className="button button-secondary landing-nav-logout"
                 type="button"
-                onClick={handleLogout}
+                onClick={() => requestSignOut(handleLogout, logoutLabel)}
               >
                 <LogOut size={15} />
                 <span>{logoutLabel}</span>
@@ -148,5 +151,7 @@ export default function Landing({ isAuthenticated, onDemoStart, onLogout, autoSt
         </Link>
       </footer>
     </main>
+    <ConfirmSignOutModal />
+    </>
   )
 }

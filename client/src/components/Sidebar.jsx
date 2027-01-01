@@ -46,10 +46,6 @@ export default function Sidebar({ currentPath, navigate, barName, pendingCount =
         <div className="venue-info">
           <span className="eyebrow">{t('nav.currentVenue')}</span>
           <strong>{barName || 'YOUR VENUE'}</strong>
-          <span className="venue-status">
-            <span className="online-indicator" />
-            {t('nav.workspaceActive')}
-          </span>
         </div>
 
         <span className="venue-arrow">⌄</span>
@@ -84,14 +80,6 @@ export default function Sidebar({ currentPath, navigate, barName, pendingCount =
       </div>
 
       <div className="sidebar-bottom">
-        <div className="system-status">
-          <span className="system-status-light" />
-          <div>
-            <strong>API CONNECTED</strong>
-            <span>Live venue data</span>
-          </div>
-        </div>
-
         <button
           type="button"
           className="public-site-link"

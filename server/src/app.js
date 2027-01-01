@@ -9,6 +9,10 @@ require("dotenv").config();
 const prisma = require("./db");
 const PrismaSessionStore = require("./session-store");
 const {
+  calculateWalkInAvailability,
+  getDateInTimeZone,
+} = require("./booking-time");
+const {
   isObject,
   normalizedEmail,
   optionalString,
@@ -940,6 +944,19 @@ app.delete("/api/reservations/:id", requireAuth, async (req, res) => {
 
 // MANAGEMENT: LIVE TABLES
 
+app.get("/api/rooms", requireAuth, async (req, res) => {
+  try {
+    const venue = await venueForSession(req);
+    const rooms = await prisma.venueRoom.findMany({
+      where: { venueId: venue.id, archivedAt: null },
+      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+    });
+    res.json({ rooms });
+  } catch (error) {
+    handleError(res, error);
+  }
+});
+
 app.get("/api/tables", requireAuth, async (req, res) => {
   try {
     const venue = await venueForSession(req);
@@ -948,6 +965,7 @@ app.get("/api/tables", requireAuth, async (req, res) => {
       where: { venueId: venue.id },
       orderBy: { name: "asc" },
       include: {
+        room: true,
         reservations: {
           where: { date: today, status: { in: ["PENDING", "CONFIRMED", "SEATED"] } },
           orderBy: { time: "asc" },
@@ -955,6 +973,63 @@ app.get("/api/tables", requireAuth, async (req, res) => {
       },
     });
     res.json({ tables });
+  } catch (error) {
+    handleError(res, error);
+  }
+});
+
+app.get("/api/walk-in/availability", requireAuth, async (req, res) => {
+  try {
+    const venue = await venueForSession(req);
+    const now = new Date();
+    const timeZone = "Europe/Helsinki";
+    const today = getDateInTimeZone(now, timeZone);
+    if (!today) return res.status(500).json({ error: "INVALID_TIME_ZONE" });
+
+    const durationMinutes = req.query.durationMinutes === undefined
+      ? 120
+      : Number(req.query.durationMinutes);
+    const bufferMinutes = req.query.bufferMinutes === undefined
+      ? 0
+      : Number(req.query.bufferMinutes);
+    const walkInLeadMinutes = req.query.walkInLeadMinutes === undefined
+      ? 60
+      : Number(req.query.walkInLeadMinutes);
+    const activeStatuses = ["PENDING", "CONFIRMED", "SEATED"];
+    const [tables, reservations] = await Promise.all([
+      prisma.table.findMany({
+        where: { venueId: venue.id },
+        select: { id: true, name: true, capacity: true, status: true },
+      }),
+      prisma.reservation.findMany({
+        where: {
+          venueId: venue.id,
+          date: { gte: today },
+          status: { in: activeStatuses },
+          tableId: { not: null },
+        },
+        select: { tableId: true, date: true, time: true, status: true },
+      }),
+    ]);
+
+    const availability = calculateWalkInAvailability({
+      tables,
+      reservations,
+      now,
+      durationMinutes,
+      bufferMinutes,
+      walkInLeadMinutes,
+      timeZone,
+    });
+    if (!availability.valid) {
+      return res.status(400).json({ error: availability.errorCode });
+    }
+
+    res.json({
+      count: availability.count,
+      tables: availability.tables,
+      calculatedAt: availability.calculatedAt,
+    });
   } catch (error) {
     handleError(res, error);
   }

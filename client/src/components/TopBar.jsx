@@ -1,7 +1,9 @@
-import { Bell, CircleUserRound, LogOut, Palette } from 'lucide-react'
+import { CircleUserRound, LogOut, Palette } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import ConfirmSignOutModal from './ConfirmSignOutModal'
 import LanguageToggle from './LanguageToggle'
 import { useLanguage } from '../context/useLanguage'
+import { requestSignOut } from '../utils/requestSignOut'
 
 export default function TopBar({
   user,
@@ -25,6 +27,7 @@ export default function TopBar({
       : t('top.signOut')
 
   return (
+    <>
     <header className="topbar">
       <div className="topbar-brand-group">
         <Link className="brand" to="/dashboard">
@@ -46,15 +49,10 @@ export default function TopBar({
       <div className="topbar-center">
         <span className="online-indicator" />
         {t('top.management')}
-        <span className="version">BUILD 0.1.0</span>
       </div>
 
       <div className="topbar-right">
         <LanguageToggle />
-
-        <button className="icon-button" type="button" aria-label="Notifications">
-          <Bell size={17} />
-        </button>
 
         <div className="user-chip">
           <CircleUserRound size={18} />
@@ -64,7 +62,7 @@ export default function TopBar({
         <button
           className="button button-secondary logout-button"
           type="button"
-          onClick={onLogout}
+          onClick={() => requestSignOut(onLogout, logoutLabel)}
           disabled={logoutPending}
         >
           <LogOut size={15} />
@@ -74,5 +72,7 @@ export default function TopBar({
         {logoutError && <span className="logout-error" role="alert">{logoutError}</span>}
       </div>
     </header>
+    <ConfirmSignOutModal />
+    </>
   )
 }

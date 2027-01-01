@@ -523,6 +523,50 @@ button:disabled {
   gap: 8px;
 }
 
+.staff-override-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 11px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-panel-light);
+  cursor: pointer;
+}
+
+.staff-override-toggle input {
+  margin: 3px 0 0;
+  accent-color: var(--accent);
+}
+
+.staff-override-toggle span {
+  display: grid;
+  gap: 4px;
+}
+
+.staff-override-toggle strong {
+  color: var(--text);
+  font-size: 11px;
+}
+
+.staff-override-toggle small {
+  color: var(--text-muted);
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.walk-in-ready-count {
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
 .button {
   display: inline-flex;
   align-items: center;
@@ -1245,6 +1289,80 @@ button:disabled {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+
+.table-day-timeline {
+  margin: 4px 0 18px;
+}
+
+.timeline-scale {
+  position: relative;
+  height: 19px;
+  margin: 0 0 5px;
+  color: var(--text-muted);
+  font: 9px var(--mono);
+}
+
+.timeline-scale span {
+  position: absolute;
+  transform: translateX(-50%);
+}
+
+.timeline-scale span:first-child {
+  transform: none;
+}
+
+.timeline-scale span:last-child {
+  transform: translateX(-100%);
+}
+
+.timeline-track {
+  position: relative;
+  height: 34px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background:
+    repeating-linear-gradient(90deg, transparent 0, transparent calc(25% - 1px), var(--border) calc(25% - 1px), var(--border) 25%),
+    var(--bg-panel-light);
+}
+
+.timeline-block {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  min-width: 4px;
+  overflow: hidden;
+  padding: 3px 5px;
+  border: 1px solid #d6b16a70;
+  border-radius: 4px;
+  background: #d6b16a25;
+  color: var(--text-bright);
+  font-size: 9px;
+  white-space: nowrap;
+}
+
+.timeline-seated,
+.timeline-completed {
+  border-color: #83b68a70;
+  background: #83b68a25;
+}
+
+.timeline-pending {
+  border-color: #d6b16a70;
+  background: #d6b16a25;
+}
+
+.timeline-confirmed {
+  border-color: #73a9d970;
+  background: #73a9d925;
+}
+
+.drawer-walk-in-form {
+  gap: 12px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
 }
 
 .menu-item-icon {

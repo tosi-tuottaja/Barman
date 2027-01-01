@@ -15,6 +15,7 @@ import {
   exitDemoMode,
   getEvents,
   getMenu,
+  getRooms,
   getReservations,
   getTables,
   getVenue,
@@ -33,6 +34,7 @@ import SettingsPage from './pages/management/Settings'
 import PublicPreview from './pages/public/Home'
 import { LanguageProvider } from './context/LanguageContext'
 import { useLanguage } from './context/useLanguage'
+import { useWalkInPolling } from './hooks/useWalkInPolling'
 
 const THEME_STORAGE_KEY = 'barman-panel-theme'
 const MODULES_STORAGE_KEY = 'barman-modules'
@@ -83,18 +85,22 @@ function AppShell() {
   const [modules, setModules] = useState(getSavedModules)
   const [reservations, setReservations] = useState([])
   const [tables, setTables] = useState([])
+  const [rooms, setRooms] = useState([])
   const [menu, setMenu] = useState([])
   const [events, setEvents] = useState([])
   const [venue, setVenue] = useState(null)
   const [user, setUser] = useState(() => isDemoMode() ? demoUser : null)
   const [authStatus, setAuthStatus] = useState(() => isDemoMode() ? 'authenticated' : 'loading')
   const [authError, setAuthError] = useState('')
-  const [workspaceLoading, setWorkspaceLoading] = useState(false)
   const [workspaceError, setWorkspaceError] = useState('')
   const [logoutError, setLogoutError] = useState('')
   const [logoutPending, setLogoutPending] = useState(false)
   const [demoExit, setDemoExit] = useState(null)
   const [trialClock, setTrialClock] = useState(Date.now())
+  const { count: walkInReadyCount, error: walkInAvailabilityError, refresh: refreshWalkInAvailability } = useWalkInPolling(
+    modules.walkIn && venue ? venue.id : null,
+    modules.bookingDuration,
+  )
 
   useEffect(() => {
     if (!venue?.trialEndsAt) return undefined
@@ -137,26 +143,25 @@ function AppShell() {
   }
 
   async function loadWorkspace() {
-    setWorkspaceLoading(true)
     setWorkspaceError('')
     try {
-      const [venueData, reservationData, tableData, menuData, eventData] = await Promise.all([
+      const [venueData, reservationData, tableData, roomData, menuData, eventData] = await Promise.all([
         getVenue(),
         getReservations(),
         getTables(),
+        getRooms(),
         getMenu(),
         getEvents(),
       ])
       setVenue(venueData.venue)
       setReservations(reservationData.reservations)
       setTables(tableData.tables)
+      setRooms(roomData.rooms)
       setMenu(menuData.menuItems)
       setEvents(eventData.events)
     } catch (error) {
       setWorkspaceError(error.message)
       throw error
-    } finally {
-      setWorkspaceLoading(false)
     }
   }
 
@@ -191,6 +196,7 @@ function AppShell() {
         setVenue(null)
         setReservations([])
         setTables([])
+        setRooms([])
         setMenu([])
         setEvents([])
         if (error.status === 401) {
@@ -208,20 +214,18 @@ function AppShell() {
   useEffect(() => {
     if (authStatus !== 'authenticated' || !user?.id) return undefined
     let active = true
-    Promise.all([getVenue(), getReservations(), getTables(), getMenu(), getEvents()])
-      .then(([venueData, reservationData, tableData, menuData, eventData]) => {
+    Promise.all([getVenue(), getReservations(), getTables(), getRooms(), getMenu(), getEvents()])
+      .then(([venueData, reservationData, tableData, roomData, menuData, eventData]) => {
         if (!active) return
         setVenue(venueData.venue)
         setReservations(reservationData.reservations)
         setTables(tableData.tables)
+        setRooms(roomData.rooms)
         setMenu(menuData.menuItems)
         setEvents(eventData.events)
       })
       .catch((error) => {
         if (active) setWorkspaceError(error.message)
-      })
-      .finally(() => {
-        if (active) setWorkspaceLoading(false)
       })
     return () => {
       active = false
@@ -252,6 +256,7 @@ function AppShell() {
       setVenue(null)
       setReservations([])
       setTables([])
+      setRooms([])
       setMenu([])
       setEvents([])
       setAuthStatus('unauthenticated')
@@ -269,6 +274,7 @@ function AppShell() {
       setVenue(null)
       setReservations([])
       setTables([])
+      setRooms([])
       setMenu([])
       setEvents([])
       setAuthStatus('unauthenticated')
@@ -370,7 +376,6 @@ function AppShell() {
           <div className="workspace-topline">
             <span>{t('nav.overview')} / {currentPath.slice(1).replaceAll('-', ' ').toUpperCase() || 'DASHBOARD'}</span>
             <span className="workspace-topline-status">
-              {venue?.address || '—'} <i /> {workspaceLoading ? t('common.loading') : t('nav.workspaceActive')}
               {trialDaysLeft !== null && !trialExpired && ['PILOT', 'TRIAL'].includes(venue?.plan) && (
                 <span className="trial-status-pill">
                   {(venue.plan === 'PILOT' ? t('billing.pilotRemaining') : t('billing.trialRemaining'))
@@ -421,11 +426,11 @@ function AppShell() {
               <Routes>
                 <Route
                   path="/"
-                  element={<Dashboard venue={venue} reservations={reservations} tables={tables} onRefresh={loadWorkspace} modules={modules} navigate={navigate} />}
+                  element={<Dashboard reservations={reservations} tables={tables} onRefresh={loadWorkspace} modules={modules} navigate={navigate} walkInReadyCount={walkInReadyCount} walkInAvailabilityError={walkInAvailabilityError} refreshWalkInAvailability={refreshWalkInAvailability} />}
                 />
                 <Route
                   path="/dashboard"
-                  element={<Dashboard venue={venue} reservations={reservations} tables={tables} onRefresh={loadWorkspace} modules={modules} navigate={navigate} />}
+                  element={<Dashboard reservations={reservations} tables={tables} onRefresh={loadWorkspace} modules={modules} navigate={navigate} walkInReadyCount={walkInReadyCount} walkInAvailabilityError={walkInAvailabilityError} refreshWalkInAvailability={refreshWalkInAvailability} />}
                 />
                 <Route
                   path="/reservations"
@@ -448,7 +453,7 @@ function AppShell() {
                 <Route
                   path="/floor-plan"
                   element={modules.floorPlan
-                    ? <FloorPlan tables={tables} onRefresh={loadWorkspace} modules={modules} />
+                    ? <FloorPlan tables={tables} rooms={rooms} reservations={reservations} onRefresh={loadWorkspace} modules={modules} refreshWalkInAvailability={refreshWalkInAvailability} />
                     : <Navigate to="/dashboard" replace />}
                 />
                 <Route
@@ -462,7 +467,6 @@ function AppShell() {
           </div>
           <footer className="workspace-footer">
             <span>BARMAN VENUE MANAGEMENT</span>
-            <span>DATABASE CONNECTED</span>
           </footer>
         </main>
       </div>
